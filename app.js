@@ -1,5 +1,5 @@
 import { EXEC_URL } from './config.js?v=1.1.0';
-import { requestSheet } from './bridge.js?v=1.0.0';
+import { requestSheet } from './bridge.js?v=1.8.0';
 import { findDelegataire, profilesAt, isIdf } from './match.js?v=1.2.0';
 import { loadAnru, anruAt } from './anru.js?v=1.4.0';
 
@@ -57,7 +57,8 @@ async function loadSheet() {
   S.loading = true; setDataState('Chargement des délégataires…'); $('keyOk').disabled = true;
   try {
     const r = await requestSheet(EXEC_URL, S.key);
-    S.sheet = { headers: r.headers || [], rows: r.rows || [], links: Array.isArray(r.links) ? r.links : [] };
+    S.sheet = { headers: r.headers || [], rows: r.rows || [], links: Array.isArray(r.links) ? r.links : [], rowNumbers: Array.isArray(r.rowNumbers) ? r.rowNumbers : [], canWrite: !!r.canWrite, version: r.version || '' };
+    window.dispatchEvent(new CustomEvent('pierre:sheet'));
     setDataState(`${S.sheet.rows.length} délégataires chargés`, 'ok'); $('keyDlg').close();
     if (S.last) analyze(...S.last);
   } catch (err) {
@@ -108,6 +109,7 @@ async function analyze(lat, lon, label = '') {
   } catch (err) { if (seq === S.seq) openSide(`<p class="err">${esc(err.message)}</p>`); return; }
   if (seq !== S.seq) return;
   if (!commune) return openSide(`<section class="card manager"><span class="kicker">Aides à la pierre</span><b>Hors de France</b><p>Aucune commune française à cet endroit.</p></section>`);
+  S.view = [commune, address];
   openSide(render(commune, address));
 }
 
@@ -233,4 +235,8 @@ $('searchForm').addEventListener('submit', async e => { e.preventDefault();
 q.addEventListener('blur', () => setTimeout(() => showSugg([]), 150));
 
 // Tests locaux uniquement (127.0.0.1 / localhost) : rendu de la barre latérale avec des données fictives.
+// v1.8.0 : page de test (/test/) — menu Paramètres (mise à jour des délégataires), chargé seulement là.
+// refreshView réaffiche la fiche ouverte avec les valeurs modifiées (le site est mis à jour avant l'envoi à la feuille).
+export const pierreApi = { S, esc, shownColumn, cellLinks, YES, NO, EXEC_URL, refreshView: () => { if (S.view && (!$('side').hidden || !$('pop').hidden)) openSide(render(...S.view)); } };
+if (window.PIERRE_TEST) import('./settings.js?v=1.8.0').then(m => m.initSettings(pierreApi)).catch(err => console.warn(err));
 if (['127.0.0.1', 'localhost'].includes(location.hostname)) window.__pierre = { S, render, openSide, analyze, map, baseLayer };

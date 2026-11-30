@@ -12,7 +12,9 @@ function isWithin(source, host) {
 
 export class AuthError extends Error { constructor(m) { super(m); this.authError = true; } }
 
-export function requestSheet(execUrl, key, timeoutMs = 20000) {
+// v1.8.0 : bridgeRequest envoie des paramètres quelconques (lecture, ou mise à jour depuis la page de test).
+export const requestSheet = (execUrl, key, timeoutMs = 20000) => bridgeRequest(execUrl, { key }, timeoutMs);
+export function bridgeRequest(execUrl, params, timeoutMs = 20000) {
   const token = randomToken();
   const iframe = document.createElement('iframe');
   iframe.title = 'Pont Apps Script'; iframe.setAttribute('aria-hidden', 'true'); iframe.tabIndex = -1;
@@ -32,7 +34,7 @@ export function requestSheet(execUrl, key, timeoutMs = 20000) {
         if (m.refused) return done(reject, new Error(m.error));
         if (target) return;
         target = e.source; origin = e.origin; clearInterval(probe);
-        target.postMessage({ type: 'PIERRE_BRIDGE_REQUEST', id, params: { key }, token }, origin);
+        target.postMessage({ type: 'PIERRE_BRIDGE_REQUEST', id, params, token }, origin);
         return;
       }
       if (m.type === 'PIERRE_BRIDGE_RESPONSE' && m.id === id && e.source === target && e.origin === origin) {

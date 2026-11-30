@@ -9,15 +9,19 @@
  *   ex. https://cedriccovarel.github.io  (OBLIGATOIRE)
  * - PIERRE_ACCESS_KEY      : clé d'accès, 16 caractères minimum (OBLIGATOIRE). genererCleAcces() en crée une.
  * - PIERRE_SHEET_GID       : identifiant de l'onglet (« gid= » dans l'URL). Par défaut 1819788546.
+ * - PIERRE_WRITE_KEY       : (v1.2, facultatif) clé d'ÉCRITURE, distincte de la clé de lecture, 16 caractères minimum.
+ *   Sans elle, toute modification depuis le site est refusée. genererCleEcriture() en crée une.
  * Lancer configurerSecurite() pour vérifier la configuration.
  */
 const PIERRE = {
-  VERSION: '1.1',
+  VERSION: '1.2',
   DEFAULT_GID: '1819788546',
   MIN_KEY_LENGTH: 16,
   ORIGINS: 'PIERRE_ALLOWED_ORIGINS',
   KEY: 'PIERRE_ACCESS_KEY',
-  GID: 'PIERRE_SHEET_GID'
+  GID: 'PIERRE_SHEET_GID',
+  WRITE_KEY: 'PIERRE_WRITE_KEY',
+  JOURNAL: 'JOURNAL_SITE'
 };
 
 function doGet(e) {
@@ -33,6 +37,7 @@ function pierreBridgeRequest(params) {
   try {
     const access = pierreCheckAccess_(params || {});
     if (!access.ok) return { ok: false, authError: true, error: access.error };
+    if (String(params.mode || '') === 'update') return pierreUpdate_(params);
     return pierreReadSheet_();
   } catch (error) {
     return { ok: false, error: String(error && error.message ? error.message : error) };
@@ -65,7 +70,53 @@ function pierreReadSheet_() {
   for (let r = start + 1; r < values.length; r++) if (String(values[r][0]).trim()) kept.push(r);
   const rows = kept.map(function(r) { return values[r]; });
   const links = kept.map(function(r) { const m = {}; let any = false; for (let c = 0; c < values[r].length; c++) { const l = linksAt(r, c); if (l.length) { m[c] = l; any = true; } } return any ? m : null; });
-  return { ok: true, version: PIERRE.VERSION, sheet: sheet.getName(), headers: values[start], rows: rows, links: links, readAt: new Date().toISOString() };
+  return { ok: true, version: PIERRE.VERSION, sheet: sheet.getName(), headers: values[start], rows: rows, links: links,
+    rowNumbers: kept.map(function(r) { return r + 1; }), headerRow: start + 1, canWrite: !!pierreProp_(PIERRE.WRITE_KEY), readAt: new Date().toISOString() };
+}
+
+// v1.2 : mise à jour depuis la page de test (menu Paramètres). Clé d'écriture distincte obligatoire.
+// Chaque modification vérifie l'intitulé de colonne et l'ancienne valeur (sinon « conflit », rien n'est écrit pour cette cellule),
+// puis est journalisée dans l'onglet JOURNAL_SITE (date, ligne, délégataire, colonne, ancienne → nouvelle valeur, source).
+function pierreUpdate_(params) {
+  const wk = pierreProp_(PIERRE.WRITE_KEY);
+  if (!wk || wk.length < PIERRE.MIN_KEY_LENGTH) return { ok: false, error: 'Écriture non activée : propriété PIERRE_WRITE_KEY absente dans Apps Script.' };
+  const cache = CacheService.getScriptCache(), fails = Number(cache.get('pierre_wfails') || 0);
+  if (fails >= 10) return { ok: false, authError: true, error: 'Trop de tentatives avec une clé d’écriture invalide : nouvel essai possible dans quelques minutes.' };
+  if (!pierreSafeEqual_(params.writeKey, wk)) { cache.put('pierre_wfails', String(fails + 1), 600); return { ok: false, authError: true, error: 'Clé d’écriture absente ou invalide.' }; }
+  const changes = Array.isArray(params.changes) ? params.changes.slice(0, 500) : [];
+  if (!changes.length) return { ok: false, error: 'Aucune modification à enregistrer.' };
+  const lock = LockService.getScriptLock(); lock.waitLock(20000);
+  try {
+    const gid = pierreProp_(PIERRE.GID) || PIERRE.DEFAULT_GID, ss = SpreadsheetApp.getActiveSpreadsheet();
+    const sheet = ss.getSheets().filter(function(s) { return String(s.getSheetId()) === gid; })[0];
+    if (!sheet) return { ok: false, error: 'Onglet introuvable (gid ' + gid + ').' };
+    const values = sheet.getDataRange().getDisplayValues();
+    const start = values.findIndex(function(r) { return r.some(function(c) { return String(c).trim(); }); });
+    const headers = values[start] || [];
+    let journal = ss.getSheetByName(PIERRE.JOURNAL);
+    if (!journal) { journal = ss.insertSheet(PIERRE.JOURNAL); journal.appendRow(['Date', 'Ligne', 'Délégataire', 'Colonne', 'Ancienne valeur', 'Nouvelle valeur', 'Source']); }
+    const source = String(params.source || 'Site délégataires (page de test)').slice(0, 200), now = new Date();
+    const results = changes.map(function(ch) {
+      const row = Number(ch.row), col = Number(ch.col), header = String(ch.header || ''), oldV = String(ch.old == null ? '' : ch.old), newV = String(ch.value == null ? '' : ch.value).slice(0, 5000);
+      if (!(row > start + 1 && row <= values.length) || !(col >= 1 && col < headers.length)) return { row: row, col: col, ok: false, error: 'Cellule hors du tableau.' };
+      if (String(headers[col]).trim() !== header.trim()) return { row: row, col: col, ok: false, error: 'Colonne déplacée ou renommée (« ' + headers[col] + ' »).' };
+      const cur = String(values[row - 1][col]);
+      if (cur.trim() !== oldV.trim()) return { row: row, col: col, ok: false, conflict: true, current: cur, error: 'Valeur modifiée dans la feuille depuis la lecture.' };
+      const v = /^[=+@]/.test(newV) ? "'" + newV : newV; // jamais de formule
+      sheet.getRange(row, col + 1).setValue(v);
+      journal.appendRow([now, row, String(values[row - 1][0]), header, cur, newV, source]);
+      return { row: row, col: col, ok: true };
+    });
+    SpreadsheetApp.flush();
+    return { ok: true, results: results, written: results.filter(function(r) { return r.ok; }).length };
+  } finally { lock.releaseLock(); }
+}
+
+/** À lancer une fois depuis l'éditeur : crée la clé d'écriture (affichée une seule fois dans le journal d'exécution). */
+function genererCleEcriture() {
+  const key = Utilities.getUuid().replace(/-/g, '') + Utilities.getUuid().replace(/-/g, '').slice(0, 8);
+  PropertiesService.getScriptProperties().setProperty(PIERRE.WRITE_KEY, key);
+  Logger.log('Clé d’écriture créée (à conserver, ne pas diffuser) : ' + key);
 }
 
 function pierreProp_(name) {
