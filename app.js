@@ -2,10 +2,12 @@ import { EXEC_URL } from './config.js?v=1.1.0';
 import { requestSheet } from './bridge.js?v=1.8.0';
 import { findDelegataire, profilesAt, isIdf } from './match.js?v=1.2.0';
 import { loadAnru, anruAt } from './anru.js?v=1.4.0';
+import { createNational } from './national.js?v=1.9.0';
+import { initBailleurs } from './bailleurs.js?v=1.9.0';
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
-const S = { key: '', sheet: null, loading: false, marker: null, seq: 0, last: null, anru: null };
+const S = { key: '', sheet: null, bailleurs: null, loading: false, marker: null, seq: 0, last: null, anru: null, national: false };
 
 /* ---------- Carte : Plan IGN (Géoplateforme), jusqu'au niveau de la rue ---------- */
 const map = L.map('map', { zoomControl: false, minZoom: 5, maxZoom: 19 }).setView([46.6, 2.4], 6);
@@ -58,17 +60,52 @@ async function loadSheet() {
   try {
     const r = await requestSheet(EXEC_URL, S.key);
     S.sheet = { headers: r.headers || [], rows: r.rows || [], links: Array.isArray(r.links) ? r.links : [], rowNumbers: Array.isArray(r.rowNumbers) ? r.rowNumbers : [], canWrite: !!r.canWrite, version: r.version || '' };
+    // v1.9.0 : onglet BAILLEURS (pont v1.3) ; un pont plus ancien ne le transmet pas.
+    S.bailleurs = r.bailleurs || { ok: false, error: 'Onglet BAILLEURS non transmis : pont Apps Script v1.3 à déployer.' };
     window.dispatchEvent(new CustomEvent('pierre:sheet'));
     setDataState(`${S.sheet.rows.length} délégataires chargés`, 'ok'); $('keyDlg').close();
     if (S.last) analyze(...S.last);
+    if (S.national) national.show(S.sheet).catch(err => setDataState(err.message, 'warn'));
+    if (VIEWNAME === 'bailleurs') bailleurs.show();
   } catch (err) {
     S.key = ''; setDataState('Délégataires non chargés', 'warn'); askKey(err.message);
-  } finally { S.loading = false; $('keyOk').disabled = false; }
+  } finally { S.loading = false; $('keyOk').disabled = false; homeState(); }
 }
 $('keyForm').addEventListener('submit', e => { e.preventDefault(); S.key = $('keyInput').value.trim(); $('keyInput').value = ''; loadSheet(); });
-$('keyLater').onclick = () => $('keyDlg').close();
+$('keyLater').onclick = () => { $('keyDlg').close(); homeState(); };
 if (EXEC_URL) { setDataState('Délégataires non chargés', 'warn'); askKey(); }
 else setDataState('Source Google Sheet non configurée', 'warn');
+
+/* ---------- v1.9.0 : écran d'accueil (tuiles Délégataires à la pierre / Bailleurs), adresse #carte / #bailleurs ---------- */
+let VIEWNAME = 'accueil';
+const bailleurs = initBailleurs({ root: $('bview'), esc, getData: () => S.bailleurs });
+function homeState() {
+  const hs = $('homeState'), b = S.bailleurs;
+  hs.textContent = !S.sheet ? 'Données non chargées : saisie de la clé d’accès nécessaire.' : `${S.sheet.rows.length} délégataires` + (b && b.ok !== false ? ` · ${(b.rows || []).length} lignes de bailleurs` : ' · bailleurs non transmis (pont v1.3 à déployer)');
+  $('homeKey').hidden = !!S.sheet || !EXEC_URL;
+}
+function go(view, push = true) {
+  VIEWNAME = ['carte', 'bailleurs'].includes(view) ? view : 'accueil';
+  $('home').hidden = VIEWNAME !== 'accueil'; $('bview').hidden = VIEWNAME !== 'bailleurs';
+  if (VIEWNAME !== 'bailleurs') bailleurs.hide();
+  if (VIEWNAME === 'carte') map.invalidateSize();
+  if (VIEWNAME === 'bailleurs') bailleurs.show();
+  if (push) { const h = VIEWNAME === 'accueil' ? location.pathname + location.search : '#' + VIEWNAME; history.pushState(null, '', h); }
+}
+document.addEventListener('click', e => { const t = e.target.closest('[data-go]'); if (t) { e.preventDefault(); go(t.dataset.go); } });
+window.addEventListener('popstate', () => go(location.hash.slice(1), false));
+$('homeKey').onclick = () => askKey();
+go(location.hash.slice(1), false); homeState();
+
+/* ---------- v1.9.0 : bouton « National » (cliquable / décliquable) ---------- */
+const national = createNational(map, esc);
+$('natToggle').onclick = async () => {
+  if (!S.sheet) return askKey('Données nécessaires pour la vue nationale.');
+  S.national = !S.national; $('natToggle').setAttribute('aria-pressed', String(S.national));
+  if (!S.national) return national.hide();
+  if (map.getZoom() > 7) map.flyTo([46.6, 2.4], 6, { duration: .6 });
+  try { await national.show(S.sheet); } catch (err) { S.national = false; $('natToggle').setAttribute('aria-pressed', 'false'); setDataState(err.message, 'warn'); }
+};
 
 /* ---------- Analyse d'un point ---------- */
 // Les services IGN renvoient parfois, au hasard, une page de métriques (« # HELP jvm… », code 200) au lieu du JSON :
@@ -199,7 +236,7 @@ map.on('moveend', () => { if (VIEW === 'fenetre') revealMarker(); });
 $('closeSide').onclick = () => { $('side').hidden = true; document.body.classList.remove('side-open'); };
 $('side').addEventListener('click', e => { if (e.target.closest('[data-ask-key]')) askKey(); });
 $('side').addEventListener('toggle', e => { const d = e.target.closest?.('[data-fold]'); if (d) OPEN[d.dataset.fold] = d.open; }, true);
-document.addEventListener('keydown', e => { if (e.key !== 'Escape' || $('keyDlg').open) return; if (!$('pop').hidden) $('closePop').click(); else if (!$('side').hidden) $('closeSide').click(); });
+document.addEventListener('keydown', e => { if (e.key !== 'Escape' || $('keyDlg').open || VIEWNAME !== 'carte') return; if (!$('pop').hidden) $('closePop').click(); else if (!$('side').hidden) $('closeSide').click(); });
 
 /* ---------- Champ adresse (géocodage Géoplateforme) ---------- */
 const q = $('q'), sugg = $('sugg'); let items = [], active = -1, timer = null, qseq = 0;
@@ -239,4 +276,4 @@ q.addEventListener('blur', () => setTimeout(() => showSugg([]), 150));
 // refreshView réaffiche la fiche ouverte avec les valeurs modifiées (le site est mis à jour avant l'envoi à la feuille).
 export const pierreApi = { S, esc, shownColumn, cellLinks, YES, NO, EXEC_URL, refreshView: () => { if (S.view && (!$('side').hidden || !$('pop').hidden)) openSide(render(...S.view)); } };
 if (window.PIERRE_TEST) import('./settings.js?v=1.8.1').then(m => m.initSettings(pierreApi)).catch(err => console.warn(err));
-if (['127.0.0.1', 'localhost'].includes(location.hostname)) window.__pierre = { S, render, openSide, analyze, map, baseLayer };
+if (['127.0.0.1', 'localhost'].includes(location.hostname)) window.__pierre = { S, render, openSide, analyze, map, baseLayer, go, loadSheet, national, bailleurs };

@@ -9,19 +9,20 @@
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&display=swap">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
-<link rel="stylesheet" href="styles.css?v=1.8.1">
+<link rel="stylesheet" href="styles.css?v=1.9.0">
 </head>
 <body>
 <div id="map" aria-label="Carte de France : clic droit (ou appui long) sur un point pour l'analyser"></div>
 
 <header class="bar">
-  <img src="assets/prestaterre_logo_green.png" alt="Prestaterre Certifications" class="logo">
+  <button type="button" class="home-btn" data-go="accueil" title="Retour à l’accueil"><img src="assets/prestaterre_logo_green.png" alt="Prestaterre Certifications · accueil" class="logo"></button>
   <form class="search" id="searchForm" role="search" autocomplete="off">
     <label for="q" class="sr">Adresse</label>
     <input id="q" type="search" placeholder="Adresse, commune…" aria-autocomplete="list" aria-controls="sugg" aria-expanded="false">
     <ul id="sugg" role="listbox" hidden></ul>
   </form>
   <span class="data" id="dataState" role="status"></span>
+  <button class="data nat-toggle" id="natToggle" type="button" aria-pressed="false" title="Colorer les territoires selon « Certification demandée » et « BEE intégré dans les marges »">National</button>
   <button class="data view-toggle" id="viewToggle" type="button" title="Afficher la fiche dans le panneau de droite ou dans une grande fenêtre">Fiche : panneau</button>
 </header>
 
@@ -35,17 +36,44 @@
   <div id="popBody"></div>
 </section>
 
+<main class="home" id="home" aria-label="Accueil">
+  <div class="home-in">
+    <img src="assets/prestaterre_logo_green.png" alt="Prestaterre Certifications" class="home-logo">
+    <h1>Choisir une carte</h1>
+    <p class="home-state" id="homeState" role="status"></p>
+    <div class="tiles">
+      <button type="button" class="tile" data-go="carte"><span class="tile-ic tile-ic-map" aria-hidden="true"></span><b>Délégataires à la pierre</b><span>Qui gère les aides à la pierre à une adresse donnée : délégataire, DDT ou département.</span></button>
+      <button type="button" class="tile" data-go="bailleurs"><span class="tile-ic tile-ic-b" aria-hidden="true"></span><b>Bailleurs</b><span>Bailleurs sociaux par département et contacts référencés.</span></button>
+    </div>
+    <button type="button" class="home-key" id="homeKey" hidden>Saisir la clé d’accès</button>
+  </div>
+</main>
+
+<section class="bview" id="bview" aria-label="Bailleurs sociaux par département" hidden>
+  <header class="bbar">
+    <button type="button" class="home-btn" data-go="accueil" title="Retour à l’accueil"><img src="assets/prestaterre_logo_green.png" alt="Prestaterre Certifications · accueil" class="logo"></button>
+    <h1>Bailleurs</h1>
+    <span class="data bstate" role="status"></span>
+  </header>
+  <div class="bmap" aria-label="Carte des départements : cliquer sur un département pour voir ses bailleurs"></div>
+  <div class="blegend"><span><i class="l0"></i>Aucun bailleur</span><span><i class="l1"></i>Bailleur(s) cité(s)</span><span><i class="l2"></i>Bailleur(s) et contact(s)</span></div>
+  <section class="bpop" role="dialog" aria-label="Bailleurs du département" tabindex="-1" hidden>
+    <div class="bpop-head"><button type="button" class="bpop-back" hidden>‹ Bailleurs</button><div><h2 class="bpop-title"></h2><p class="bpop-sub"></p></div><button type="button" class="close bpop-close" aria-label="Fermer">×</button></div>
+    <div class="bpop-body"></div>
+  </section>
+</section>
+
 <dialog id="keyDlg" class="key">
   <form method="dialog" id="keyForm">
     <h2>Clé d’accès</h2>
-    <p>Liste des délégataires à accès restreint. La clé d’accès reste en mémoire de cet onglet et n’est transmise qu’au script Google du classeur.</p>
+    <p>Données à accès restreint (délégataires et bailleurs). La clé d’accès reste en mémoire de cet onglet et n’est transmise qu’au script Google du classeur.</p>
     <input id="keyInput" type="password" autocomplete="off" spellcheck="false" minlength="16" required aria-label="Clé d’accès">
     <p class="err" id="keyErr" role="alert"></p>
-    <div class="row"><button type="button" class="ghost" id="keyLater">Plus tard</button><button type="submit" id="keyOk">Charger les délégataires</button></div>
+    <div class="row"><button type="button" class="ghost" id="keyLater">Plus tard</button><button type="submit" id="keyOk">Charger les données</button></div>
   </form>
 </dialog>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
-<script type="module" src="app.js?v=1.8.1"></script>
+<script type="module" src="app.js?v=1.9.0"></script>
 </body>
 </html>

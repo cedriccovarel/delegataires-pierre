@@ -12,9 +12,12 @@
  * - PIERRE_WRITE_KEY       : (v1.2, facultatif) clé d'ÉCRITURE, distincte de la clé de lecture, 16 caractères minimum.
  *   Sans elle, toute modification depuis le site est refusée. genererCleEcriture() en crée une.
  * Lancer configurerSecurite() pour vérifier la configuration.
+ *
+ * v1.3 : la lecture renvoie aussi l'onglet « BAILLEURS » (Département, Bailleur social, Contact(s)) pour la vue Bailleurs du site.
  */
 const PIERRE = {
-  VERSION: '1.2',
+  VERSION: '1.3',
+  BAILLEURS: 'BAILLEURS',
   DEFAULT_GID: '1819788546',
   MIN_KEY_LENGTH: 16,
   ORIGINS: 'PIERRE_ALLOWED_ORIGINS',
@@ -70,8 +73,20 @@ function pierreReadSheet_() {
   for (let r = start + 1; r < values.length; r++) if (String(values[r][0]).trim()) kept.push(r);
   const rows = kept.map(function(r) { return values[r]; });
   const links = kept.map(function(r) { const m = {}; let any = false; for (let c = 0; c < values[r].length; c++) { const l = linksAt(r, c); if (l.length) { m[c] = l; any = true; } } return any ? m : null; });
-  return { ok: true, version: PIERRE.VERSION, sheet: sheet.getName(), headers: values[start], rows: rows, links: links,
+  return { ok: true, version: PIERRE.VERSION, sheet: sheet.getName(), headers: values[start], rows: rows, links: links, bailleurs: pierreReadBailleurs_(),
     rowNumbers: kept.map(function(r) { return r + 1; }), headerRow: start + 1, canWrite: !!pierreProp_(PIERRE.WRITE_KEY), readAt: new Date().toISOString() };
+}
+
+// v1.3 : onglet « BAILLEURS » (nom sans tenir compte de la casse ni des espaces) ; lignes non vides, valeurs affichées.
+// Les cellules fusionnées (département sur plusieurs lignes) sont complétées par le site.
+function pierreReadBailleurs_() {
+  const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheets().filter(function(s) { return s.getName().trim().toUpperCase() === PIERRE.BAILLEURS; })[0];
+  if (!sheet) return { ok: false, error: 'Onglet « ' + PIERRE.BAILLEURS + ' » introuvable dans le classeur.' };
+  const values = sheet.getDataRange().getDisplayValues();
+  const start = values.findIndex(function(r) { return r.some(function(c) { return String(c).trim(); }); });
+  if (start < 0) return { ok: true, headers: [], rows: [] };
+  return { ok: true, sheet: sheet.getName(), headers: values[start],
+    rows: values.slice(start + 1).filter(function(r) { return r.some(function(c) { return String(c).trim(); }); }) };
 }
 
 // v1.2 : mise à jour depuis la page de test (menu Paramètres). Clé d'écriture distincte obligatoire.
@@ -162,7 +177,7 @@ function pierreBridgeHtml_(params) {
     var msg = event.data || {};
     if (!TOKEN || msg.token !== TOKEN) return;
     if (ALLOWED.indexOf(event.origin) < 0) {
-      var refusal = ALLOWED.length ? 'Site non autorisé par le script : ' + event.origin + '. Ajoute cette adresse dans PIERRE_ALLOWED_ORIGINS.' : 'PIERRE_ALLOWED_ORIGINS non configurée : le pont refuse de transmettre les données.';
+      var refusal = ALLOWED.length ? 'Site non autorisé par le script : ' + event.origin + '. Adresse à ajouter dans PIERRE_ALLOWED_ORIGINS.' : 'PIERRE_ALLOWED_ORIGINS non configurée : le pont refuse de transmettre les données.';
       if (msg.type === 'PIERRE_BRIDGE_HELLO') send(event.source, {type:'PIERRE_BRIDGE_READY', token:TOKEN, refused:true, error:refusal}, event.origin);
       return;
     }
@@ -189,17 +204,19 @@ function configurerSecurite() {
   Logger.log('Clé d’accès : ' + (!key ? 'NON CONFIGURÉE' : key.length < PIERRE.MIN_KEY_LENGTH ? 'TROP COURTE' : 'configurée (' + key.length + ' caractères)'));
   const r = pierreReadSheet_();
   Logger.log('Onglet gid ' + gid + ' : ' + (r.ok ? '« ' + r.sheet + ' », ' + r.rows.length + ' délégataire(s), colonne A = « ' + (r.headers[0] || '') + ' »' : r.error));
+  const b = pierreReadBailleurs_();
+  Logger.log('Onglet BAILLEURS : ' + (b.ok ? b.rows.length + ' ligne(s), colonnes : ' + b.headers.join(' | ') : b.error));
 }
 
 /** Crée une clé aléatoire de 40 caractères si aucune n'existe ; la lire ensuite dans les propriétés du script. */
 function genererCleAcces() {
   // Appelable par google.script.run : ne remplace jamais une clé existante (la changer à la main pour révoquer).
-  if (pierreProp_(PIERRE.KEY)) { Logger.log('Une clé existe déjà : modifie-la dans les propriétés du script pour la changer.'); return; }
+  if (pierreProp_(PIERRE.KEY)) { Logger.log('Une clé existe déjà : la modifier dans les propriétés du script pour la changer.'); return; }
   const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789';
   const bytes = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, Utilities.getUuid() + Utilities.getUuid() + Date.now())
     .concat(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, Utilities.getUuid() + Math.random()));
   let out = '';
   bytes.slice(0, 40).forEach(function(b) { out += alphabet.charAt(((b % 256) + 256) % alphabet.length); });
   PropertiesService.getScriptProperties().setProperty(PIERRE.KEY, out);
-  Logger.log('Clé enregistrée dans PIERRE_ACCESS_KEY (40 caractères) : consulte-la dans les propriétés du script.');
+  Logger.log('Clé enregistrée dans PIERRE_ACCESS_KEY (40 caractères) : à consulter dans les propriétés du script.');
 }
