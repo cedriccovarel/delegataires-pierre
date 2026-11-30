@@ -110,7 +110,7 @@ const cellLinks = (row, i) => { const ri = S.sheet.rows.indexOf(row), fromBridge
 const YES = /^oui$/i, NO = /^non$/i;
 // Profil Prestaterre et localisation repliés par défaut ; l'état ouvert / fermé est gardé pendant la session (mémoire de l'onglet).
 const OPEN = { profile: false, where: false };
-const fold = (key, title, summary, inner, cls = '') => `<details class="fold ${cls}" data-fold="${key}" ${OPEN[key] ? 'open' : ''}><summary><span class="fold-title">${title}</span>${summary ? `<span class="fold-sum">${summary}</span>` : ''}<i class="fold-ic" aria-hidden="true"></i></summary>${inner}</details>`;
+const fold = (key, title, summary, inner, cls = '') => `<details class="fold ${cls}" data-fold="${key}" ${OPEN[key] || VIEW === 'fenetre' ? 'open' : ''}><summary><span class="fold-title">${title}</span>${summary ? `<span class="fold-sum">${summary}</span>` : ''}<i class="fold-ic" aria-hidden="true"></i></summary>${inner}</details>`;
 
 function render(c, address) {
   const whereList = `<dl class="where">
@@ -152,11 +152,34 @@ function render(c, address) {
   return `${body}${profiles.length ? '' : profile}${where}`;
 }
 
-function openSide(html) { $('sideBody').innerHTML = html; $('side').hidden = false; document.body.classList.add('side-open'); }
+// v1.6.0 (test) : fiche dans une grande fenêtre (toutes les infos sur un seul écran, tout déplié) au lieu du panneau de droite.
+// Choix : ?vue=fenetre|panneau dans l'adresse, ou bouton « Fiche : … » (mémorisé dans ce navigateur). Par défaut : panneau.
+let VIEW = (() => { const u = new URLSearchParams(location.search).get('vue'); if (u === 'fenetre' || u === 'panneau') return u; try { return localStorage.getItem('pierre.vue') === 'fenetre' ? 'fenetre' : 'panneau'; } catch { return 'panneau'; } })();
+const viewBtn = $('viewToggle');
+const showView = () => { viewBtn.textContent = VIEW === 'fenetre' ? 'Fiche : fenêtre' : 'Fiche : panneau'; viewBtn.setAttribute('aria-pressed', String(VIEW === 'fenetre')); };
+showView();
+viewBtn.onclick = () => { const wasOpen = !$('side').hidden || !$('pop').hidden, html = (VIEW === 'fenetre' ? $('popBody') : $('sideBody')).innerHTML;
+  closeAll(); VIEW = VIEW === 'fenetre' ? 'panneau' : 'fenetre'; try { localStorage.setItem('pierre.vue', VIEW); } catch {} showView();
+  if (wasOpen && S.last) analyze(...S.last); else if (wasOpen) openSide(html); };
+// Garde le point visible à gauche de la fenêtre (la carte glisse si la fenêtre le recouvre).
+function revealMarker() {
+  if (VIEW !== 'fenetre' || $('pop').hidden || !S.marker) return;
+  const r = $('pop').getBoundingClientRect(), p = map.latLngToContainerPoint(S.marker.getLatLng());
+  if (r.width > innerWidth - 200) return; // petit écran : fenêtre pleine largeur
+  const freeX = r.left / 2;
+  if (p.x > r.left - 40) map.panBy([p.x - freeX, 0], { animate: true, duration: .5 });
+}
+function closeAll() { $('side').hidden = true; $('pop').hidden = true; document.body.classList.remove('side-open'); }
+function openSide(html) {
+  if (VIEW === 'fenetre') { $('popBody').innerHTML = html; $('side').hidden = true; $('pop').hidden = false; document.body.classList.remove('side-open'); requestAnimationFrame(revealMarker); return; }
+  $('sideBody').innerHTML = html; $('side').hidden = false; $('pop').hidden = true; document.body.classList.add('side-open'); }
+$('closePop').onclick = () => { $('pop').hidden = true; };
+$('pop').addEventListener('click', e => { if (e.target.closest('[data-ask-key]')) askKey(); });
+map.on('moveend', () => { if (VIEW === 'fenetre') revealMarker(); });
 $('closeSide').onclick = () => { $('side').hidden = true; document.body.classList.remove('side-open'); };
 $('side').addEventListener('click', e => { if (e.target.closest('[data-ask-key]')) askKey(); });
 $('side').addEventListener('toggle', e => { const d = e.target.closest?.('[data-fold]'); if (d) OPEN[d.dataset.fold] = d.open; }, true);
-document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('side').hidden && !$('keyDlg').open) $('closeSide').click(); });
+document.addEventListener('keydown', e => { if (e.key !== 'Escape' || $('keyDlg').open) return; if (!$('pop').hidden) $('closePop').click(); else if (!$('side').hidden) $('closeSide').click(); });
 
 /* ---------- Champ adresse (géocodage Géoplateforme) ---------- */
 const q = $('q'), sugg = $('sugg'); let items = [], active = -1, timer = null, qseq = 0;
@@ -192,4 +215,4 @@ $('searchForm').addEventListener('submit', async e => { e.preventDefault();
 q.addEventListener('blur', () => setTimeout(() => showSugg([]), 150));
 
 // Tests locaux uniquement (127.0.0.1 / localhost) : rendu de la barre latérale avec des données fictives.
-if (['127.0.0.1', 'localhost'].includes(location.hostname)) window.__pierre = { S, render, openSide };
+if (['127.0.0.1', 'localhost'].includes(location.hostname)) window.__pierre = { S, render, openSide, analyze, map };
