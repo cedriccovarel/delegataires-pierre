@@ -238,5 +238,5 @@ q.addEventListener('blur', () => setTimeout(() => showSugg([]), 150));
 // v1.8.0 : page de test (/test/) — menu Paramètres (mise à jour des délégataires), chargé seulement là.
 // refreshView réaffiche la fiche ouverte avec les valeurs modifiées (le site est mis à jour avant l'envoi à la feuille).
 export const pierreApi = { S, esc, shownColumn, cellLinks, YES, NO, EXEC_URL, refreshView: () => { if (S.view && (!$('side').hidden || !$('pop').hidden)) openSide(render(...S.view)); } };
-if (window.PIERRE_TEST) import('./settings.js?v=1.8.0').then(m => m.initSettings(pierreApi)).catch(err => console.warn(err));
+if (window.PIERRE_TEST) import('./settings.js?v=1.8.1').then(m => m.initSettings(pierreApi)).catch(err => console.warn(err));
 if (['127.0.0.1', 'localhost'].includes(location.hostname)) window.__pierre = { S, render, openSide, analyze, map, baseLayer };

@@ -223,3 +223,17 @@ dd small{color:var(--muted)}
 .set-send .ghost{padding:8px 12px;border:0;border-radius:8px;background:none;color:var(--forest);font:inherit;font-weight:600;cursor:pointer}
 .set-send .btn{margin:0}
 .set-toast{position:absolute;left:50%;bottom:70px;transform:translateX(-50%);margin:0;padding:8px 14px;border-radius:8px;background:var(--forest);color:#fff;font-size:14px}
+/* v1.8.1 — zone de dépôt (PDF, Excel, texte) et lecteur Excel */
+.set-drop{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;margin:0 0 12px;padding:18px 14px;border:2px dashed #b7c7bf;border-radius:12px;background:var(--bg);text-align:center;cursor:pointer;transition:background .12s,border-color .12s}
+.set-drop:hover,.set-drop.over{border-color:var(--forest2);background:var(--mint)}
+.set-drop:focus-within{outline:2px solid var(--forest2);outline-offset:2px}
+.set-drop-main{font-size:15px;color:var(--forest)}
+.set-drop small{font-size:12px;color:var(--muted)}
+.set-xls{display:flex;flex-direction:column;height:calc(100vh - 310px);min-height:420px;border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.set-xls-tabs{display:flex;gap:4px;padding:6px;border-bottom:1px solid var(--line);background:var(--bg);overflow-x:auto}
+.set-xls-tabs button{padding:4px 10px;border:1px solid var(--line);border-radius:6px;background:#fff;font:inherit;font-size:12px;white-space:nowrap;cursor:pointer}
+.set-xls-tabs button[aria-pressed=true]{background:var(--forest);color:#fff;border-color:var(--forest)}
+.set-xls-grid{flex:1;overflow:auto}
+.set-xls-grid table{border-collapse:collapse;font-size:12px}
+.set-xls-grid th,.set-xls-grid td{padding:3px 8px;border:1px solid var(--line);white-space:nowrap;max-width:320px;overflow:hidden;text-overflow:ellipsis;text-align:left}
+.set-xls-grid th{position:sticky;top:0;background:#eef3f0;font-weight:600}

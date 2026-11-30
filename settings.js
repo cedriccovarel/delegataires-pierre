@@ -8,6 +8,9 @@
 import { bridgeRequest } from './bridge.js?v=1.8.0';
 
 const PDFJS = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/';
+const SHEETJS = 'https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js';
+const ACCEPT = '.pdf,.xlsx,.xls,.csv,.txt';
+const where = (d, n) => d?.kind === 'excel' ? `feuille « ${d.sheets[n - 1]?.name || n} »` : `p. ${n}`;
 const $ = id => document.getElementById(id);
 const STOP = new Set('de des du la le les un une et ou a au aux en dans sur par pour avec est sont the of l d qu que qui ce cet cette ses son sa leur leurs pas non oui exige exigee accepte acceptes dont lors si ne plus moins tout tous toute toutes y'.split(' '));
 const norm = s => String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[’']/g, ' ');
@@ -26,6 +29,10 @@ export function initSettings(a) {
   document.body.appendChild(dlg);
   btn.onclick = () => { draw(); dlg.showModal(); };
   dlg.addEventListener('click', onClick); dlg.addEventListener('input', onInput); dlg.addEventListener('change', onChange);
+  // zone de dépôt : glisser un fichier sur la zone (ou n'importe où dans la fenêtre quand un délégataire est choisi)
+  dlg.addEventListener('dragover', e => { if (T.sel < 0 || ![...(e.dataTransfer?.types || [])].includes('Files')) return; e.preventDefault(); dlg.querySelector('[data-drop]')?.classList.add('over'); });
+  dlg.addEventListener('dragleave', e => { if (!dlg.contains(e.relatedTarget)) dlg.querySelector('[data-drop]')?.classList.remove('over'); });
+  dlg.addEventListener('drop', e => { const f = e.dataTransfer?.files?.[0]; if (T.sel < 0 || !f) return; e.preventDefault(); loadDoc(f); });
   window.addEventListener('pierre:sheet', () => { if (dlg.open) draw(); });
   window.addEventListener('beforeunload', e => { if (T.pending.size) { e.preventDefault(); e.returnValue = ''; } });
 }
@@ -57,10 +64,11 @@ function draw() {
 
 function detail() {
   const esc = api.esc, ri = T.sel, row = sheet().rows[ri], d = T.doc && T.doc.ri === ri ? T.doc : null;
-  const tabs = `<div class="set-tabs" role="tablist"><button type="button" role="tab" data-mode="auto" aria-selected="${T.mode === 'auto'}">Importer un document · analyse</button><button type="button" role="tab" data-mode="pdf" aria-selected="${T.mode === 'pdf'}">Lecteur PDF · saisie</button></div>`;
-  const file = `<label class="set-file"><input type="file" data-file accept=".pdf,.txt,application/pdf,text/plain"><span>${d ? `${esc(d.fileName)} · ${d.pages} page${d.pages > 1 ? 's' : ''}${d.text ? '' : ' · aucun texte lisible (document scanné ?)'}` : 'Choisir un document (PDF ou texte)'}</span></label>`;
+  const tabs = `<div class="set-tabs" role="tablist"><button type="button" role="tab" data-mode="auto" aria-selected="${T.mode === 'auto'}">Importer un document · analyse</button><button type="button" role="tab" data-mode="pdf" aria-selected="${T.mode === 'pdf'}">Lecteur du document · saisie</button></div>`;
+  const what = d ? (d.kind === 'excel' ? `${d.sheets.length} feuille${d.sheets.length > 1 ? 's' : ''}` : `${d.pages} page${d.pages > 1 ? 's' : ''}`) : '';
+  const file = `<label class="set-drop" data-drop><input type="file" data-file accept="${ACCEPT}" class="sr"><span class="set-drop-main">${d ? `<b>${esc(d.fileName)}</b> · ${what}${d.text ? '' : ' · aucun texte lisible (document scanné ?)'}` : '<b>Déposer un document ici</b> ou cliquer pour le choisir'}</span><small>PDF, Excel (.xlsx, .xls, .csv) ou texte · lu dans le navigateur, envoyé nulle part${d ? ' · déposer un autre fichier pour le remplacer' : ''}</small></label>`;
   const marges = d ? margesBlock(d) : '';
-  const viewer = T.mode === 'pdf' ? (d?.url ? `<iframe class="set-pdf" title="Document" src="${d.url}#page=${d.page || 1}"></iframe>` : '<p class="set-empty">Importer un PDF pour l’afficher ici.</p>') : '';
+  const viewer = T.mode === 'pdf' ? (d?.kind === 'excel' ? excelView(d) : d?.url ? `<iframe class="set-pdf" title="Document" src="${d.url}#page=${d.page || 1}"></iframe>` : '<p class="set-empty">Importer un document pour l’afficher ici.</p>') : '';
   const rows = fields().map(f => fieldRow(f, ri, row, d)).join('');
   return `<h3>${esc(name(ri))}</h3>${tabs}${file}
     <div class="set-work ${T.mode}">${viewer}<div class="set-fields">${marges}<table class="set-table"><thead><tr><th>Information</th><th>Valeur</th>${d ? '<th>Dans le document</th>' : ''}</tr></thead><tbody>${rows}</tbody></table></div></div>`;
@@ -72,22 +80,43 @@ function fieldRow(f, ri, row, d) {
     ? `<div class="seg" role="group" aria-label="${esc(f.h)}">${[['Oui', 'oui'], ['Non', 'non'], ['', 'vide']].map(([val, cls]) => `<button type="button" class="${cls}" data-set="${key}" data-val="${val}" aria-pressed="${v === val || (val && norm(v) === norm(val))}">${val || '—'}</button>`).join('')}</div>`
     : `<input type="text" data-text="${key}" value="${esc(v)}" aria-label="${esc(f.h)}">`;
   const sug = d ? suggestion(f, d) : null;
-  const sugCell = d ? `<td class="sug">${sug ? `<span class="hint ${sug.val === 'Oui' ? 'y' : sug.val === 'Non' ? 'n' : ''}">${sug.val ? `Proposé : <b>${esc(sug.val)}</b>` : 'Extrait'}</span> <q>${esc(sug.ex)}</q> <small>p. ${sug.page}</small>
+  const sugCell = d ? `<td class="sug">${sug ? `<span class="hint ${sug.val === 'Oui' ? 'y' : sug.val === 'Non' ? 'n' : ''}">${sug.val ? `Proposé : <b>${esc(sug.val)}</b>` : 'Extrait'}</span> <q>${esc(sug.ex)}</q> <small>${esc(where(d, sug.page))}</small>
       ${sug.val ? `<button type="button" class="mini" data-apply="${key}" data-val="${esc(sug.val)}">Appliquer</button>` : ''}<button type="button" class="mini ghost" data-page="${sug.page}">Voir</button>` : '<span class="hint">non trouvé</span>'}</td>` : '';
   return `<tr class="${p ? 'changed' : ''}"><th scope="row" title="${esc(f.h)}">${esc(f.h)}${p ? `<small>avant : ${esc(p.old || '(vide)')}</small>` : ''}</th><td>${ctrl}</td>${sugCell}</tr>`;
 }
 
 /* ---------- Analyse du document ---------- */
+async function loadScript(src, global) {
+  if (window[global]) return window[global];
+  await new Promise((res, rej) => { const s = document.createElement('script'); s.src = src; s.onload = res; s.onerror = () => rej(new Error('Lecteur indisponible (cdnjs) : réessayer plus tard.')); document.head.appendChild(s); });
+  return window[global];
+}
 async function loadPdfJs() {
-  if (window.pdfjsLib) return window.pdfjsLib;
-  await new Promise((res, rej) => { const s = document.createElement('script'); s.src = PDFJS + 'pdf.min.js'; s.onload = res; s.onerror = () => rej(new Error('Lecteur PDF indisponible (cdnjs).')); document.head.appendChild(s); });
-  window.pdfjsLib.GlobalWorkerOptions.workerSrc = PDFJS + 'pdf.worker.min.js';
-  return window.pdfjsLib;
+  const lib = await loadScript(PDFJS + 'pdf.min.js', 'pdfjsLib');
+  lib.GlobalWorkerOptions.workerSrc = PDFJS + 'pdf.worker.min.js';
+  return lib;
+}
+// Lecteur Excel : tableau de la feuille choisie (onglets), 400 lignes au plus.
+function excelView(d) {
+  const esc = api.esc, k = Math.max(1, Math.min(d.page || 1, d.sheets.length)), sh = d.sheets[k - 1];
+  return `<div class="set-xls"><div class="set-xls-tabs">${d.sheets.map((x, i) => `<button type="button" data-page="${i + 1}" aria-pressed="${i + 1 === k}">${esc(x.name)}</button>`).join('')}</div>
+    <div class="set-xls-grid"><table>${sh.rows.map((r, ri) => `<tr>${r.map(c => ri ? `<td>${esc(c)}</td>` : `<th>${esc(c)}</th>`).join('')}</tr>`).join('')}</table></div></div>`;
 }
 async function readFile(file, ri) {
   if (T.doc?.url) URL.revokeObjectURL(T.doc.url);
   const d = { ri, fileName: file.name, pages: 1, text: '', chunks: [], url: '', page: 1 };
   if (/\.txt$/i.test(file.name) || file.type === 'text/plain') { d.text = await file.text(); d.chunks = [{ page: 1, text: d.text }]; }
+  else if (/\.(xlsx|xlsm|xls|csv)$/i.test(file.name)) {
+    // Excel : une « page » par feuille ; chaque ligne devient une phrase (cellules séparées par « · »), et « intitulé : valeur »
+    // quand la 1re ligne porte des intitulés — ainsi l'analyse trouve les informations et les marges comme dans un PDF.
+    const X = await loadScript(SHEETJS, 'XLSX'), wb = X.read(await file.arrayBuffer(), { type: 'array', cellDates: false });
+    d.kind = 'excel'; d.sheets = [];
+    wb.SheetNames.forEach((nm, k) => { const m = X.utils.sheet_to_json(wb.Sheets[nm], { header: 1, raw: false, defval: '' }).map(r => r.map(c => String(c ?? '').trim()));
+      const rows = m.filter(r => r.some(Boolean)); d.sheets.push({ name: nm, rows: rows.slice(0, 400) });
+      const head = rows[0] || [], lines = rows.map((r, ri) => ri && head.some(Boolean) ? r.map((c, ci) => c ? (head[ci] ? `${head[ci]} : ${c}` : c) : '').filter(Boolean).join(' · ') : r.filter(Boolean).join(' · '));
+      d.chunks.push({ page: k + 1, text: lines.map(l => l + '.').join('\n') }); });
+    d.pages = d.sheets.length; d.text = d.chunks.map(c => c.text).join('\n');
+  }
   else {
     d.url = URL.createObjectURL(file);
     const lib = await loadPdfJs(), pdf = await lib.getDocument({ data: await file.arrayBuffer() }).promise; d.pages = pdf.numPages;
@@ -108,7 +137,9 @@ function suggestion(f, d) {
   for (const x of d.sentences) { const hit = kw.filter(w => x.n.includes(stem(w))).length / kw.length; if (hit >= .6 && (!best || hit > best.hit)) best = { ...x, hit }; }
   if (!best) return null;
   const ex = best.s.length > 220 ? best.s.slice(0, 217) + '…' : best.s;
-  if (f.bool) return { val: NEG.test(best.n) ? 'Non' : 'Oui', ex, page: best.page };
+  // Excel ou tableau : valeur Oui / Non écrite dans la cellule (« Valeur : Non ») prioritaire sur la détection de négation
+  const cell = best.n.match(/(?::|·)\s*(oui|non)\b/);
+  if (f.bool) return { val: cell ? (cell[1] === 'oui' ? 'Oui' : 'Non') : NEG.test(best.n) ? 'Non' : 'Oui', ex, page: best.page };
   const date = best.s.match(/\b(\d{1,2}[/.-]\d{1,2}[/.-]\d{2,4}|\d{1,2} (?:janv|f[ée]v|mars|avr|mai|juin|juil|ao[uû]t|sept|oct|nov|d[ée]c)[a-zé.]* \d{4})\b/i);
   const amount = best.s.match(/[-+]?\d+(?:[ ,.]\d+)?\s?(?:%|€\s?\/?\s?m²|€)/);
   return { val: /date|mise a jour|rdv|rendez/.test(norm(f.h)) && date ? date[0] : /marge|taux|montant|loyer/.test(norm(f.h)) && amount ? amount[0].trim() : '', ex, page: best.page };
@@ -116,7 +147,7 @@ function suggestion(f, d) {
 // Marges : toutes les phrases qui parlent de marge(s) avec un pourcentage ou un montant.
 function margesBlock(d) {
   const esc = api.esc, m = (d.sentences || []).filter(x => /\bmarges?\b/.test(x.n) && /\d\s?(%|€)/.test(x.s)).slice(0, 12);
-  return `<div class="set-marges"><span class="kicker">Marges repérées dans le document</span>${m.length ? `<ul>${m.map(x => `<li><q>${esc(x.s.length > 240 ? x.s.slice(0, 237) + '…' : x.s)}</q> <small>p. ${x.page}</small> <button type="button" class="mini ghost" data-page="${x.page}">Voir</button></li>`).join('')}</ul>` : '<p class="set-empty">Aucune phrase mentionnant une marge chiffrée.</p>'}</div>`;
+  return `<div class="set-marges"><span class="kicker">Marges repérées dans le document</span>${m.length ? `<ul>${m.map(x => `<li><q>${esc(x.s.length > 240 ? x.s.slice(0, 237) + '…' : x.s)}</q> <small>${esc(where(d, x.page))}</small> <button type="button" class="mini ghost" data-page="${x.page}">Voir</button></li>`).join('')}</ul>` : '<p class="set-empty">Aucune phrase mentionnant une marge chiffrée.</p>'}</div>`;
 }
 
 /* ---------- Modifications : site mis à jour tout de suite, feuille à l'envoi ---------- */
@@ -169,10 +200,16 @@ function onClick(e) {
   if (b.matches('[data-send-cancel]')) return b.closest('.set-send').remove();
   if (b.matches('[data-send-go]')) return sendGo(b.closest('.set-send'));
 }
+async function loadDoc(f) {
+  const lab = $('setDlg').querySelector('[data-drop] .set-drop-main');
+  if (!/\.(pdf|xlsx|xlsm|xls|csv|txt)$/i.test(f.name)) { if (lab) lab.textContent = `Format non pris en charge : ${f.name} (PDF, Excel ou texte).`; return; }
+  if (lab) lab.textContent = 'Lecture du document…';
+  try { await readFile(f, T.sel); } catch (err) { if (lab) lab.textContent = err.message; return; }
+  draw();
+}
 function onInput(e) { if (e.target.matches('[data-q]')) { T.q = e.target.value; const pos = e.target.selectionStart; draw(); const i = $('setDlg').querySelector('[data-q]'); i.focus(); i.setSelectionRange(pos, pos); } }
 async function onChange(e) {
   const t = e.target;
   if (t.matches('[data-text]')) { setValue(t.dataset.text, t.value.trim()); return draw(); }
-  if (t.matches('[data-file]') && t.files[0]) { const lab = t.closest('.set-file').querySelector('span'); lab.textContent = 'Lecture du document…';
-    try { await readFile(t.files[0], T.sel); } catch (err) { lab.textContent = err.message; return; } draw(); }
+  if (t.matches('[data-file]') && t.files[0]) loadDoc(t.files[0]);
 }
