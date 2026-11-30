@@ -43,7 +43,7 @@ async function loadSheet() {
   S.loading = true; setDataState('Chargement des délégataires…'); $('keyOk').disabled = true;
   try {
     const r = await requestSheet(EXEC_URL, S.key);
-    S.sheet = { headers: r.headers || [], rows: r.rows || [] };
+    S.sheet = { headers: r.headers || [], rows: r.rows || [], links: Array.isArray(r.links) ? r.links : [] };
     setDataState(`${S.sheet.rows.length} délégataires chargés`, 'ok'); $('keyDlg').close();
     if (S.last) analyze(...S.last);
   } catch (err) {
@@ -97,11 +97,17 @@ async function analyze(lat, lon, label = '') {
   openSide(render(commune, address));
 }
 
-// Colonnes du tableur non affichées dans la barre latérale : F (Criticité), M (Type de délégation), N (Année de début de
-// convention), O (Année de fin de convention). Masquées par lettre et par intitulé (si une colonne est déplacée).
-const HIDDEN_LETTERS = new Set([5, 12, 13, 14]);
+// Colonnes du tableur non affichées dans la barre latérale : Criticité, Type de délégation, Années de début / fin de convention.
+// v1.5.0 : masquées par intitulé seulement — l'ajout de la colonne C (liens) a décalé les lettres (F→G, M→N, N→O, O→P).
 const HIDDEN_NAMES = /criticit|type\s+de\s+d[ée]l[ée]gation|ann[ée]e.*convention|convention.*ann[ée]e|d[ée]but.*convention|fin.*convention/i;
-const shownColumn = (h, i) => i > 0 && !HIDDEN_LETTERS.has(i) && !HIDDEN_NAMES.test(String(h || ''));
+const shownColumn = (h, i) => i > 0 && !HIDDEN_NAMES.test(String(h || ''));
+// v1.5.0 : liens vers des documents (Salesforce, Google Drive…) — adresses fournies par le pont (v1.1) ou écrites en clair.
+// Ouverts dans un nouvel onglet ; l'accès dépend des droits Salesforce / Drive de chaque utilisateur.
+const linkLabel = u => { try { const h = new URL(u).hostname; return /salesforce|force\.com/i.test(h) ? 'Salesforce' : /drive\.google|docs\.google/i.test(h) ? 'Google Drive' : h.replace(/^www\./, ''); } catch { return 'Lien'; } };
+const cellLinks = (row, i) => { const ri = S.sheet.rows.indexOf(row), fromBridge = S.sheet.links?.[ri]?.[i] || [];
+  const inText = String(row[i] ?? '').match(/https?:\/\/[^\s<>"]+/gi) || [];
+  return [...new Set([...fromBridge, ...inText])].filter(u => /^https?:\/\//i.test(u)); };
+const YES = /^oui$/i, NO = /^non$/i;
 // Profil Prestaterre et localisation repliés par défaut ; l'état ouvert / fermé est gardé pendant la session (mémoire de l'onglet).
 const OPEN = { profile: false, where: false };
 const fold = (key, title, summary, inner, cls = '') => `<details class="fold ${cls}" data-fold="${key}" ${OPEN[key] ? 'open' : ''}><summary><span class="fold-title">${title}</span>${summary ? `<span class="fold-sum">${summary}</span>` : ''}<i class="fold-ic" aria-hidden="true"></i></summary>${inner}</details>`;
@@ -122,8 +128,20 @@ function render(c, address) {
     ${EXEC_URL ? '<button type="button" class="btn" data-ask-key>Saisir la clé</button>' : ''}</section>${drihl}${anru}${profile}${where}`;
   const res = findDelegataire(S.sheet, { epci: c.epci, departement: c.departement });
   const HOW = { siren: 'SIREN de l’intercommunalité identique', exact: 'même nom que l’intercommunalité', approx: 'nom approché : à vérifier' };
-  const details = ms => ms.map(m => { const dl = S.sheet.headers.map((h, i) => shownColumn(h, i) && String(m.row[i] ?? '').trim() ? `<dt>${esc(h || `Colonne ${i + 1}`)}</dt><dd>${esc(m.row[i])}</dd>` : '').join('');
-    return dl ? `<dl class="deleg">${ms.length > 1 ? `<dt class="full">${esc(m.name)}</dt>` : ''}${dl}</dl>` : ''; }).join('');
+  // v1.5.0 : tableau intitulé | Oui | Non (coche verte / croix rouge) ; autres valeurs en clair sur les deux colonnes ; liens en boutons
+  const details = ms => ms.map(m => {
+    const docs = [], trs = [], infos = [];
+    S.sheet.headers.forEach((h, i) => { if (!shownColumn(h, i)) return; const label = h || `Colonne ${i + 1}`, v = String(m.row[i] ?? '').trim(), links = cellLinks(m.row, i);
+      if (links.length) { docs.push(...links.map(u => `<a class="doc" href="${esc(u)}" target="_blank" rel="noopener noreferrer" title="${esc(label)} — ${esc(u)}">${esc(label)} <small>${esc(linkLabel(u))}</small><span aria-hidden="true">↗</span></a>`)); return; }
+      if (!v) return;
+      const th = `<th scope="row" title="${esc(label)}">${esc(label)}</th>`;
+      if (YES.test(v)) trs.push(`<tr>${th}<td class="yn"><span class="ok" role="img" aria-label="Oui">✓</span></td><td class="yn"></td></tr>`);
+      else if (NO.test(v)) trs.push(`<tr>${th}<td class="yn"></td><td class="yn"><span class="ko" role="img" aria-label="Non">✕</span></td></tr>`);
+      else infos.push(`<dt title="${esc(label)}">${esc(label)}</dt><dd>${esc(v)}</dd>`); });
+    if (!docs.length && !trs.length && !infos.length) return '';
+    return `<section class="deleg">${ms.length > 1 ? `<h3>${esc(m.name)}</h3>` : ''}${docs.length ? `<div class="docs"><span class="kicker">Documents</span>${docs.join('')}<p class="docs-note">S’ouvre avec tes accès Salesforce / Google Drive.</p></div>` : ''}
+      ${infos.length ? `<dl class="info">${infos.join('')}</dl>` : ''}
+      ${trs.length ? `<table class="yn-table"><thead><tr><th></th><th scope="col">Oui</th><th scope="col">Non</th></tr></thead><tbody>${trs.join('')}</tbody></table>` : ''}</section>`; }).join('');
   const card = (title, sub, ms, warn = '') => `<section class="card manager"><span class="kicker">Gère les aides à la pierre</span><b>${esc(title)}</b><p>${sub}</p>${warn}</section>${drihl}${anru}${profiles.length ? profile : ''}${details(ms)}`;
   let body;
   if (res.level === 'inconnu') body = card('Indéterminé', 'Ni intercommunalité ni département trouvé pour ce point.', []);
@@ -172,3 +190,6 @@ $('searchForm').addEventListener('submit', async e => { e.preventDefault();
   catch (err) { openSide(`<p class="err">${esc(err.message)}</p>`); }
 });
 q.addEventListener('blur', () => setTimeout(() => showSugg([]), 150));
+
+// Tests locaux uniquement (127.0.0.1 / localhost) : rendu de la barre latérale avec des données fictives.
+if (['127.0.0.1', 'localhost'].includes(location.hostname)) window.__pierre = { S, render, openSide };

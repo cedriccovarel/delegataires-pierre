@@ -12,7 +12,7 @@
  * Lancer configurerSecurite() pour vérifier la configuration.
  */
 const PIERRE = {
-  VERSION: '1.0',
+  VERSION: '1.1',
   DEFAULT_GID: '1819788546',
   MIN_KEY_LENGTH: 16,
   ORIGINS: 'PIERRE_ALLOWED_ORIGINS',
@@ -43,11 +43,29 @@ function pierreReadSheet_() {
   const gid = pierreProp_(PIERRE.GID) || PIERRE.DEFAULT_GID;
   const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheets().filter(function(s) { return String(s.getSheetId()) === gid; })[0];
   if (!sheet) return { ok: false, error: 'Onglet introuvable (gid ' + gid + ') : renseigne PIERRE_SHEET_GID.' };
-  const values = sheet.getDataRange().getDisplayValues();
+  const range = sheet.getDataRange(), values = range.getDisplayValues();
   const start = values.findIndex(function(r) { return r.some(function(c) { return String(c).trim(); }); });
-  if (start < 0) return { ok: true, version: PIERRE.VERSION, sheet: sheet.getName(), headers: [], rows: [] };
-  const rows = values.slice(start + 1).filter(function(r) { return String(r[0]).trim(); });
-  return { ok: true, version: PIERRE.VERSION, sheet: sheet.getName(), headers: values[start], rows: rows, readAt: new Date().toISOString() };
+  if (start < 0) return { ok: true, version: PIERRE.VERSION, sheet: sheet.getName(), headers: [], rows: [], links: [] };
+  // V1.1 : adresses des liens (Salesforce, Google Drive…) — le texte affiché d'une cellule ne contient pas l'adresse
+  // d'un lien posé sur un texte ni d'une formule LIEN_HYPERTEXTE / HYPERLINK. Seules les adresses http(s) sont transmises.
+  let rich = null, formulas = null;
+  try { rich = range.getRichTextValues(); } catch (e) {}
+  try { formulas = range.getFormulas(); } catch (e) {}
+  const linksAt = function(r, c) {
+    const out = [];
+    const add = function(u) { u = String(u || '').trim(); if (/^https?:\/\//i.test(u) && out.indexOf(u) < 0) out.push(u); };
+    const rt = rich && rich[r] && rich[r][c];
+    if (rt) { add(rt.getLinkUrl()); rt.getRuns().forEach(function(run) { add(run.getLinkUrl()); }); }
+    const f = formulas && formulas[r] && formulas[r][c];
+    if (f) { const re = /(?:HYPERLINK|LIEN_HYPERTEXTE)\(\s*"([^"]+)"/gi; let m; while ((m = re.exec(f))) add(m[1]); }
+    (String(values[r][c] || '').match(/https?:\/\/[^\s<>"]+/gi) || []).forEach(add);
+    return out;
+  };
+  const kept = [];
+  for (let r = start + 1; r < values.length; r++) if (String(values[r][0]).trim()) kept.push(r);
+  const rows = kept.map(function(r) { return values[r]; });
+  const links = kept.map(function(r) { const m = {}; let any = false; for (let c = 0; c < values[r].length; c++) { const l = linksAt(r, c); if (l.length) { m[c] = l; any = true; } } return any ? m : null; });
+  return { ok: true, version: PIERRE.VERSION, sheet: sheet.getName(), headers: values[start], rows: rows, links: links, readAt: new Date().toISOString() };
 }
 
 function pierreProp_(name) {

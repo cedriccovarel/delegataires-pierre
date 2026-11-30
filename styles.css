@@ -23,7 +23,7 @@ body{background:var(--bg);color:var(--ink);font:15px/1.45 "IBM Plex Sans",ui-san
 .data.ok{color:var(--forest)}
 .data.warn{color:var(--check)}
 
-.side{position:fixed;z-index:1001;top:0;right:0;bottom:0;width:min(400px,100%);overflow:auto;background:var(--white);border-left:1px solid var(--line);box-shadow:-8px 0 30px rgba(23,62,49,.16);padding:20px 20px 28px}
+.side{position:fixed;z-index:1001;top:0;right:0;bottom:0;width:min(540px,100%);overflow:auto;background:var(--white);border-left:1px solid var(--line);box-shadow:-8px 0 30px rgba(23,62,49,.16);padding:20px 20px 28px}
 .close{position:absolute;top:10px;right:12px;width:36px;height:36px;border:0;border-radius:8px;background:transparent;font-size:26px;line-height:1;color:var(--muted);cursor:pointer}
 .close:hover{background:var(--bg);color:var(--ink)}
 .close:focus-visible,.btn:focus-visible,.key button:focus-visible{outline:2px solid var(--forest2);outline-offset:2px}
@@ -91,3 +91,27 @@ dd small{color:var(--muted)}
 .anru-key i{display:inline-block;width:14px;height:10px;margin:0 5px 0 10px;vertical-align:-1px;border:2px solid #C1440E;background:rgba(193,68,14,.22)}
 .anru-key i:first-child{margin-left:0}
 .anru-key i.reg{border:2px dashed #2563A8;background:rgba(37,99,168,.15)}
+
+/* v1.5.0 — barre latérale élargie, tableau Oui / Non, liens vers les documents */
+.deleg{margin:0 0 14px;padding:0 0 12px;border-bottom:1px solid var(--line)}
+.deleg h3{margin:4px 0 8px;font-size:15px;color:var(--forest)}
+.yn-table{width:100%;border-collapse:collapse;font-size:14px;table-layout:auto}
+.yn-table thead th{font-size:12px;font-weight:600;color:var(--muted);text-align:center;padding:0 0 6px;width:52px}
+.yn-table thead th:first-child{width:auto}
+.yn-table tbody tr{border-top:1px solid var(--line)}
+.yn-table th[scope=row]{text-align:left;font-weight:400;color:var(--ink);padding:7px 10px 7px 0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:330px}
+.yn-table td{padding:7px 0;vertical-align:middle}
+.yn-table td.yn{text-align:center;width:52px}
+.yn-table td.txt{padding-left:6px;color:var(--forest);font-weight:500;overflow-wrap:anywhere}
+.yn-table .ok,.yn-table .ko{display:inline-grid;place-items:center;width:24px;height:24px;border-radius:50%;font-weight:700;font-size:15px;line-height:1}
+.yn-table .ok{background:var(--yes-bg);color:#2f7d32}
+.yn-table .ko{background:var(--no-bg);color:var(--no)}
+.docs{margin:0 0 10px;padding:10px 12px;border-radius:10px;background:var(--bg);display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.docs .kicker{flex:1 0 100%;font-size:12px;font-weight:600;color:var(--muted)}
+.doc{display:inline-flex;align-items:center;gap:6px;padding:6px 10px;border-radius:8px;background:var(--forest);color:#fff;text-decoration:none;font-size:13px;font-weight:600}
+.doc small{font-weight:400;color:#cfe3d8}
+.doc:hover{background:var(--forest2)}
+.doc:focus-visible{outline:2px solid var(--forest2);outline-offset:2px}
+.docs-note{flex:1 0 100%;margin:2px 0 0;font-size:12px;color:var(--muted)}
+.deleg .info{grid-template-columns:auto 1fr;gap:6px 14px;margin:0 0 12px;padding:10px 12px;border-radius:10px;background:var(--bg)}
+.deleg .info dt{white-space:nowrap}
