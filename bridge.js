@@ -13,7 +13,7 @@ function isWithin(source, host) {
 export class AuthError extends Error { constructor(m) { super(m); this.authError = true; } }
 
 // v1.8.0 : bridgeRequest envoie des paramètres quelconques (lecture, ou mise à jour depuis la page de test).
-export const requestSheet = (execUrl, key, timeoutMs = 20000) => bridgeRequest(execUrl, { key }, timeoutMs);
+export const requestSheet = (execUrl, key, timeoutMs = 60000) => bridgeRequest(execUrl, { key }, timeoutMs);
 export function bridgeRequest(execUrl, params, timeoutMs = 20000) {
   const token = randomToken();
   const iframe = document.createElement('iframe');
