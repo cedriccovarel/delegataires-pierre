@@ -109,8 +109,9 @@ const cellLinks = (row, i) => { const ri = S.sheet.rows.indexOf(row), fromBridge
   return [...new Set([...fromBridge, ...inText])].filter(u => /^https?:\/\//i.test(u)); };
 const YES = /^oui$/i, NO = /^non$/i;
 // Profil Prestaterre et localisation repliés par défaut ; l'état ouvert / fermé est gardé pendant la session (mémoire de l'onglet).
-const OPEN = { profile: false, where: false };
-const fold = (key, title, summary, inner, cls = '') => `<details class="fold ${cls}" data-fold="${key}" ${OPEN[key] || VIEW === 'fenetre' ? 'open' : ''}><summary><span class="fold-title">${title}</span>${summary ? `<span class="fold-sum">${summary}</span>` : ''}<i class="fold-ic" aria-hidden="true"></i></summary>${inner}</details>`;
+// v1.6.1 : sans choix de l'utilisateur, localisation réduite ; en vue fenêtre, profil déplié seulement s'il en existe un.
+const OPEN = {};
+const fold = (key, title, summary, inner, cls = '', def = false) => `<details class="fold ${cls}" data-fold="${key}" ${(key in OPEN ? OPEN[key] : def) ? 'open' : ''}><summary><span class="fold-title">${title}</span>${summary ? `<span class="fold-sum">${summary}</span>` : ''}<i class="fold-ic" aria-hidden="true"></i></summary>${inner}</details>`;
 
 function render(c, address) {
   const whereList = `<dl class="where">
@@ -123,7 +124,7 @@ function render(c, address) {
   const profiles = profilesAt(c);
   const anru = c.anru ? `<section class="card anru"><span class="kicker">Quartier ANRU</span><b>${esc(c.anru.nom)}</b><p>${esc(c.anru.qp)} · NPNRU, intérêt ${esc(c.anru.cat)}</p></section>` : '';
   const drihl = isIdf(c) ? `<section class="card drihl"><span class="kicker">Marges</span><b>DRIHL</b><p>En Île-de-France, les marges sont gérées par la DRIHL (Direction régionale et interdépartementale de l’hébergement et du logement).</p></section>` : '';
-  const profile = `<section class="card profile">${fold('profile', 'Profil Prestaterre', profiles.length ? `${profiles.length} profil${profiles.length > 1 ? 's' : ''}` : 'aucun', profiles.length ? profiles.map(p => `<b>${esc(p.name)}</b><p>${esc(p.territory)}</p>`).join('') : '<p>Aucun profil territorial Prestaterre à cet endroit.</p>')}</section>`;
+  const profile = `<section class="card profile">${fold('profile', 'Profil Prestaterre', profiles.length ? `${profiles.length} profil${profiles.length > 1 ? 's' : ''}` : 'aucun', profiles.length ? profiles.map(p => `<b>${esc(p.name)}</b><p>${esc(p.territory)}</p>`).join('') : '<p>Aucun profil territorial Prestaterre à cet endroit.</p>', '', VIEW === 'fenetre' && profiles.length > 0)}</section>`;
   if (!S.sheet) return `<section class="card manager"><span class="kicker">Aides à la pierre</span><b>Données non chargées</b><p>Saisis la clé d’accès pour savoir qui gère les aides à la pierre ici.</p>
     ${EXEC_URL ? '<button type="button" class="btn" data-ask-key>Saisir la clé</button>' : ''}</section>${drihl}${anru}${profile}${where}`;
   const res = findDelegataire(S.sheet, { epci: c.epci, departement: c.departement });
@@ -139,10 +140,9 @@ function render(c, address) {
       else if (NO.test(v)) trs.push(`<tr>${th}<td class="yn"></td><td class="yn"><span class="ko" role="img" aria-label="Non">✕</span></td></tr>`);
       else infos.push(`<dt title="${esc(label)}">${esc(label)}</dt><dd>${esc(v)}</dd>`); });
     if (!docs.length && !trs.length && !infos.length) return '';
-    return `<section class="deleg">${ms.length > 1 ? `<h3>${esc(m.name)}</h3>` : ''}${docs.length ? `<div class="docs"><span class="kicker">Documents</span>${docs.join('')}<p class="docs-note">S’ouvre avec tes accès Salesforce / Google Drive.</p></div>` : ''}
-      ${infos.length ? `<dl class="info">${infos.join('')}</dl>` : ''}
-      ${trs.length ? `<table class="yn-table"><thead><tr><th></th><th scope="col">Oui</th><th scope="col">Non</th></tr></thead><tbody>${trs.join('')}</tbody></table>` : ''}</section>`; }).join('');
-  const card = (title, sub, ms, warn = '') => `<section class="card manager"><span class="kicker">Gère les aides à la pierre</span><b>${esc(title)}</b><p>${sub}</p>${warn}</section>${drihl}${anru}${profiles.length ? profile : ''}${details(ms)}`;
+    return `<section class="deleg">${ms.length > 1 ? `<h3>${esc(m.name)}</h3>` : ''}${trs.length ? `<table class="yn-table"><thead><tr><th></th><th scope="col">Oui</th><th scope="col">Non</th></tr></thead><tbody>${trs.join('')}</tbody></table>` : ''}${docs.length ? `<div class="docs"><span class="kicker">Documents</span>${docs.join('')}<p class="docs-note">Documents internes Prestaterre · accès selon les droits Salesforce et Google Drive</p></div>` : ''}
+      ${infos.length ? `<dl class="info">${infos.join('')}</dl>` : ''}</section>`; }).join('');
+  const card = (title, sub, ms, warn = '') => `<section class="card manager"><span class="kicker">Gère les aides à la pierre</span><b>${esc(title)}</b><p>${sub}</p>${warn}</section>${details(ms)}${drihl}${anru}${profiles.length ? profile : ''}`;
   let body;
   if (res.level === 'inconnu') body = card('Indéterminé', 'Ni intercommunalité ni département trouvé pour ce point.', []);
   else if (res.level === 'ddt') body = card(res.matches[0].name, 'État : pas de délégataire sur ce territoire.', res.matches);

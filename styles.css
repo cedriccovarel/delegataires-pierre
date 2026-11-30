@@ -134,3 +134,9 @@ dd small{color:var(--muted)}
   #popBody>*{grid-column:1/-1!important;grid-row:auto!important}
 }
 @media (prefers-reduced-motion:no-preference){.pop{animation:popin .18s ease-out}@keyframes popin{from{transform:translateY(10px);opacity:.4}}}
+/* v1.6.1 — tableau Oui / Non en tête, lignes plus serrées pour tout voir sans défiler */
+.deleg .yn-table{margin:0 0 12px}
+.yn-table th[scope=row]{padding:5px 10px 5px 0}
+.yn-table td{padding:5px 0}
+.yn-table .ok,.yn-table .ko{width:22px;height:22px;font-size:14px}
+.side .card.manager{margin-bottom:10px}
