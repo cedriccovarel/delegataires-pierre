@@ -10,8 +10,22 @@ const S = { key: '', sheet: null, loading: false, marker: null, seq: 0, last: nu
 /* ---------- Carte : Plan IGN (Géoplateforme), jusqu'au niveau de la rue ---------- */
 const map = L.map('map', { zoomControl: false, minZoom: 5, maxZoom: 19 }).setView([46.6, 2.4], 6);
 L.control.zoom({ position: 'bottomright' }).addTo(map);
-L.tileLayer('https://data.geopf.fr/wmts?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0&LAYER=GEOGRAPHICALGRIDSYSTEMS.PLANIGNV2&STYLE=normal&TILEMATRIXSET=PM&FORMAT=image/png&TILEMATRIX={z}&TILEROW={y}&TILECOL={x}',
-  { maxZoom: 19, attribution: '© <a href="https://www.ign.fr/">IGN</a> – Géoplateforme' }).addTo(map);
+// v1.7.2 : tuiles fiabilisées — une tuile en erreur (service IGN lent ou en défaut → « rectangle gris ») est redemandée
+// jusqu'à 4 fois (0,4 s, 1,2 s, 2,5 s, 5 s) en alternant les points d'accès WMTS et TMS de la Géoplateforme.
+const IGN_WMTS = 'https://data.geopf.fr/wmts?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0&LAYER=GEOGRAPHICALGRIDSYSTEMS.PLANIGNV2&STYLE=normal&TILEMATRIXSET=PM&FORMAT=image/png&TILEMATRIX={z}&TILEROW={y}&TILECOL={x}';
+const IGN_TMS = 'https://data.geopf.fr/tms/1.0.0/GEOGRAPHICALGRIDSYSTEMS.PLANIGNV2/{z}/{x}/{y}.png';
+const RETRY_MS = [400, 1200, 2500, 5000];
+const ReliableTiles = L.TileLayer.extend({
+  createTile(coords, done) { const tile = L.TileLayer.prototype.createTile.call(this, coords, done); tile._coords = { ...coords }; tile._try = 0; return tile; },
+  _tileOnError(done, tile, e) {
+    const n = (tile._try || 0) + 1;
+    if (n > RETRY_MS.length || !this._map) return L.TileLayer.prototype._tileOnError.call(this, done, tile, e);
+    tile._try = n; this.retries = (this.retries || 0) + 1;
+    setTimeout(() => { if (!this._map) return; const c = tile._coords;
+      tile.src = L.Util.template(n % 2 ? IGN_TMS : IGN_WMTS, { x: c.x, y: c.y, z: c.z }) + (n % 2 ? '?' : '&') + 'essai=' + n; }, RETRY_MS[n - 1]);
+  }
+});
+const baseLayer = new ReliableTiles(IGN_WMTS, { maxZoom: 19, keepBuffer: 4, updateWhenZooming: false, attribution: '© <a href="https://www.ign.fr/">IGN</a> – Géoplateforme' }).addTo(map);
 // Clic droit (appui long sur mobile) : analyse du point.
 map.on('contextmenu', e => analyze(e.latlng.lat, e.latlng.lng));
 
@@ -219,4 +233,4 @@ $('searchForm').addEventListener('submit', async e => { e.preventDefault();
 q.addEventListener('blur', () => setTimeout(() => showSugg([]), 150));
 
 // Tests locaux uniquement (127.0.0.1 / localhost) : rendu de la barre latérale avec des données fictives.
-if (['127.0.0.1', 'localhost'].includes(location.hostname)) window.__pierre = { S, render, openSide, analyze, map };
+if (['127.0.0.1', 'localhost'].includes(location.hostname)) window.__pierre = { S, render, openSide, analyze, map, baseLayer };
