@@ -139,10 +139,12 @@ function render(c, address) {
         const th = `<th scope="row" title="${esc(label)}">${esc(label)}</th>`;
         if (YES.test(v)) trs.push(`<tr>${th}<td class="yn"><span class="ok" role="img" aria-label="Oui">✓</span></td><td class="yn"></td></tr>`);
         else if (NO.test(v)) trs.push(`<tr>${th}<td class="yn"></td><td class="yn"><span class="ko" role="img" aria-label="Non">✕</span></td></tr>`);
-        else { const key = `info-${i}`, short = v.length > 48 ? v.slice(0, 46) + '…' : v;
-          infos.push(`<section class="card info-card">${fold(key, esc(label) + (ms.length > 1 ? ` · ${esc(m.name)}` : ''), esc(short), `<p class="info-text">${esc(v)}</p>`)}</section>`); } });
+        else infos.push(`<dt title="${esc(label)}">${esc(label)}${ms.length > 1 ? ` <small>${esc(m.name)}</small>` : ''}</dt><dd>${esc(v)}</dd>`); });
       if (trs.length) L.push(`${ms.length > 1 ? `<h3>${esc(m.name)}</h3>` : ''}<table class="yn-table"><thead><tr><th></th><th scope="col">Oui</th><th scope="col">Non</th></tr></thead><tbody>${trs.join('')}</tbody></table>`); });
-    return { left: L.join(''), docs: docs.length ? `<div class="docs"><span class="kicker">Documents</span>${docs.join('')}<p class="docs-note">Documents internes Prestaterre · accès selon les droits Salesforce et Google Drive</p></div>` : '', infos: infos.join('') }; };
+    return { left: L.join(''), docs: docs.length ? `<div class="docs"><span class="kicker">Documents</span>${docs.join('')}<p class="docs-note">Documents internes Prestaterre · accès selon les droits Salesforce et Google Drive</p></div>` : '',
+      // v1.7.1 : toutes les informations texte (BEE intégré dans les marges, date du dernier RDV, mise à jour des marges, date du document,
+      // type d'organisme, région, n° et nom du département…) dans un seul encart « Informations complémentaires », réduit par défaut
+      infos: infos.length ? `<section class="card info-card">${fold('infos', 'Informations complémentaires', `${infos.length} information${infos.length > 1 ? 's' : ''}`, `<dl class="info">${infos.join('')}</dl>`)}</section>` : '' }; };
   const card = (title, sub, ms, warn = '') => { const p = parts(ms);
     return `<section class="card manager"><span class="kicker">Gère les aides à la pierre</span><b>${esc(title)}</b><p>${sub}</p>${warn}</section>
       <div class="fiche"><div class="col-l">${p.left || '<p class="muted">Aucune information Oui / Non pour ce territoire.</p>'}</div>

@@ -155,3 +155,7 @@ dd small{color:var(--muted)}
 @media (max-width:760px){.fiche{grid-template-columns:1fr}}
 #pop #popBody{display:block}
 #pop #popBody>.manager{margin:0 44px 12px 0}
+/* v1.7.1 — encart unique « Informations complémentaires » */
+.info-card .info{margin:6px 0 0;padding:0;background:none;grid-template-columns:auto 1fr;gap:6px 14px}
+.info-card .info dt{white-space:nowrap}
+.info-card .info dd{white-space:pre-line}
