@@ -124,32 +124,34 @@ function render(c, address) {
   const profiles = profilesAt(c);
   const anru = c.anru ? `<section class="card anru"><span class="kicker">Quartier ANRU</span><b>${esc(c.anru.nom)}</b><p>${esc(c.anru.qp)} · NPNRU, intérêt ${esc(c.anru.cat)}</p></section>` : '';
   const drihl = isIdf(c) ? `<section class="card drihl"><span class="kicker">Marges</span><b>DRIHL</b><p>En Île-de-France, les marges sont gérées par la DRIHL (Direction régionale et interdépartementale de l’hébergement et du logement).</p></section>` : '';
-  const profile = `<section class="card profile">${fold('profile', 'Profil Prestaterre', profiles.length ? `${profiles.length} profil${profiles.length > 1 ? 's' : ''}` : 'aucun', profiles.length ? profiles.map(p => `<b>${esc(p.name)}</b><p>${esc(p.territory)}</p>`).join('') : '<p>Aucun profil territorial Prestaterre à cet endroit.</p>', '', VIEW === 'fenetre' && profiles.length > 0)}</section>`;
-  if (!S.sheet) return `<section class="card manager"><span class="kicker">Aides à la pierre</span><b>Données non chargées</b><p>Saisis la clé d’accès pour savoir qui gère les aides à la pierre ici.</p>
+  const profile = `<section class="card profile">${fold('profile', 'Profil Prestaterre', profiles.length ? `${profiles.length} profil${profiles.length > 1 ? 's' : ''}` : 'aucun', profiles.length ? profiles.map(p => `<b>${esc(p.name)}</b><p>${esc(p.territory)}</p>`).join('') : '<p>Aucun profil territorial Prestaterre à cet endroit.</p>')}</section>`;
+  if (!S.sheet) return `<section class="card manager"><span class="kicker">Aides à la pierre</span><b>Données non chargées</b><p>Saisie de la clé d’accès nécessaire pour afficher le gestionnaire des aides à la pierre.</p>
     ${EXEC_URL ? '<button type="button" class="btn" data-ask-key>Saisir la clé</button>' : ''}</section>${drihl}${anru}${profile}${where}`;
   const res = findDelegataire(S.sheet, { epci: c.epci, departement: c.departement });
   const HOW = { siren: 'SIREN de l’intercommunalité identique', exact: 'même nom que l’intercommunalité', approx: 'nom approché : à vérifier' };
-  // v1.5.0 : tableau intitulé | Oui | Non (coche verte / croix rouge) ; autres valeurs en clair sur les deux colonnes ; liens en boutons
-  const details = ms => ms.map(m => {
-    const docs = [], trs = [], infos = [];
-    S.sheet.headers.forEach((h, i) => { if (!shownColumn(h, i)) return; const label = h || `Colonne ${i + 1}`, v = String(m.row[i] ?? '').trim(), links = cellLinks(m.row, i);
-      if (links.length) { docs.push(...links.map(u => `<a class="doc" href="${esc(u)}" target="_blank" rel="noopener noreferrer" title="${esc(label)} — ${esc(u)}">${esc(label)} <small>${esc(linkLabel(u))}</small><span aria-hidden="true">↗</span></a>`)); return; }
-      if (!v) return;
-      const th = `<th scope="row" title="${esc(label)}">${esc(label)}</th>`;
-      if (YES.test(v)) trs.push(`<tr>${th}<td class="yn"><span class="ok" role="img" aria-label="Oui">✓</span></td><td class="yn"></td></tr>`);
-      else if (NO.test(v)) trs.push(`<tr>${th}<td class="yn"></td><td class="yn"><span class="ko" role="img" aria-label="Non">✕</span></td></tr>`);
-      else infos.push(`<dt title="${esc(label)}">${esc(label)}</dt><dd>${esc(v)}</dd>`); });
-    if (!docs.length && !trs.length && !infos.length) return '';
-    return `<section class="deleg">${ms.length > 1 ? `<h3>${esc(m.name)}</h3>` : ''}${trs.length ? `<table class="yn-table"><thead><tr><th></th><th scope="col">Oui</th><th scope="col">Non</th></tr></thead><tbody>${trs.join('')}</tbody></table>` : ''}${docs.length ? `<div class="docs"><span class="kicker">Documents</span>${docs.join('')}<p class="docs-note">Documents internes Prestaterre · accès selon les droits Salesforce et Google Drive</p></div>` : ''}
-      ${infos.length ? `<dl class="info">${infos.join('')}</dl>` : ''}</section>`; }).join('');
-  const card = (title, sub, ms, warn = '') => `<section class="card manager"><span class="kicker">Gère les aides à la pierre</span><b>${esc(title)}</b><p>${sub}</p>${warn}</section>${details(ms)}${drihl}${anru}${profiles.length ? profile : ''}`;
-  let body;
-  if (res.level === 'inconnu') body = card('Indéterminé', 'Ni intercommunalité ni département trouvé pour ce point.', []);
-  else if (res.level === 'ddt') body = card(res.matches[0].name, 'État : pas de délégataire sur ce territoire.', res.matches);
-  else if (res.level === 'departement') body = card(res.matches[0]?.name || `Département : ${c.departement.nom}`, `Délégation départementale (${esc(c.departement.code)}) : aucun délégataire intercommunal, pas de DDT active dans le tableur.`, res.matches);
-  else { const approx = res.matches.every(m => m.how === 'approx');
-    body = card(res.matches.map(m => m.name).join(' · '), `Délégataire intercommunal · ${HOW[res.matches[0].how]}`, res.matches, approx ? '<p class="warn">Correspondance de nom approchée : à vérifier dans le tableur.</p>' : ''); }
-  return `${body}${profiles.length ? '' : profile}${where}`;
+  // v1.7.0 : fiche sur deux colonnes — à gauche le tableau Oui / Non ; à droite documents, profil, localisation,
+  // DRIHL / ANRU puis un encart repliable (réduit par défaut) par information texte du tableur.
+  const parts = ms => { const L = [], docs = [], infos = [];
+    ms.forEach(m => { const trs = [];
+      S.sheet.headers.forEach((h, i) => { if (!shownColumn(h, i)) return; const label = h || `Colonne ${i + 1}`, v = String(m.row[i] ?? '').trim(), links = cellLinks(m.row, i);
+        if (links.length) { docs.push(...links.map(u => `<a class="doc" href="${esc(u)}" target="_blank" rel="noopener noreferrer" title="${esc(label)} — ${esc(u)}">${esc(label)} <small>${esc(linkLabel(u))}</small><span aria-hidden="true">↗</span></a>`)); return; }
+        if (!v) return;
+        const th = `<th scope="row" title="${esc(label)}">${esc(label)}</th>`;
+        if (YES.test(v)) trs.push(`<tr>${th}<td class="yn"><span class="ok" role="img" aria-label="Oui">✓</span></td><td class="yn"></td></tr>`);
+        else if (NO.test(v)) trs.push(`<tr>${th}<td class="yn"></td><td class="yn"><span class="ko" role="img" aria-label="Non">✕</span></td></tr>`);
+        else { const key = `info-${i}`, short = v.length > 48 ? v.slice(0, 46) + '…' : v;
+          infos.push(`<section class="card info-card">${fold(key, esc(label) + (ms.length > 1 ? ` · ${esc(m.name)}` : ''), esc(short), `<p class="info-text">${esc(v)}</p>`)}</section>`); } });
+      if (trs.length) L.push(`${ms.length > 1 ? `<h3>${esc(m.name)}</h3>` : ''}<table class="yn-table"><thead><tr><th></th><th scope="col">Oui</th><th scope="col">Non</th></tr></thead><tbody>${trs.join('')}</tbody></table>`); });
+    return { left: L.join(''), docs: docs.length ? `<div class="docs"><span class="kicker">Documents</span>${docs.join('')}<p class="docs-note">Documents internes Prestaterre · accès selon les droits Salesforce et Google Drive</p></div>` : '', infos: infos.join('') }; };
+  const card = (title, sub, ms, warn = '') => { const p = parts(ms);
+    return `<section class="card manager"><span class="kicker">Gère les aides à la pierre</span><b>${esc(title)}</b><p>${sub}</p>${warn}</section>
+      <div class="fiche"><div class="col-l">${p.left || '<p class="muted">Aucune information Oui / Non pour ce territoire.</p>'}</div>
+      <div class="col-r">${p.docs}${profile}${where}${drihl}${anru}${p.infos}</div></div>`; };
+  if (res.level === 'inconnu') return card('Indéterminé', 'Ni intercommunalité ni département trouvé pour ce point.', []);
+  if (res.level === 'ddt') return card(res.matches[0].name, 'État : pas de délégataire sur ce territoire.', res.matches);
+  if (res.level === 'departement') return card(res.matches[0]?.name || `Département : ${c.departement.nom}`, `Délégation départementale (${esc(c.departement.code)}) : aucun délégataire intercommunal, pas de DDT active dans le tableur.`, res.matches);
+  const approx = res.matches.every(m => m.how === 'approx');
+  return card(res.matches.map(m => m.name).join(' · '), `Délégataire intercommunal · ${HOW[res.matches[0].how]}`, res.matches, approx ? '<p class="warn">Correspondance de nom approchée : à vérifier dans le tableur.</p>' : '');
 }
 
 // v1.6.0 (test) : fiche dans une grande fenêtre (toutes les infos sur un seul écran, tout déplié) au lieu du panneau de droite.

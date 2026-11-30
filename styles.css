@@ -140,3 +140,18 @@ dd small{color:var(--muted)}
 .yn-table td{padding:5px 0}
 .yn-table .ok,.yn-table .ko{width:22px;height:22px;font-size:14px}
 .side .card.manager{margin-bottom:10px}
+
+/* v1.7.0 — fiche sur deux colonnes : Oui / Non à gauche ; documents, profil, localisation, encarts texte à droite */
+.side{width:min(900px,100%)}
+.fiche{display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,1fr);gap:14px 18px;align-items:start}
+.fiche .col-l h3{margin:2px 0 6px;font-size:15px;color:var(--forest)}
+.fiche .col-l .yn-table{margin:0 0 12px}
+.fiche .col-r>*{margin:0 0 10px}
+.fiche .col-r .card{padding:10px 14px}
+.fiche .muted{color:var(--muted);font-size:14px;margin:4px 0}
+.info-card .fold-title{color:var(--forest)}
+.info-text{margin:4px 0 0;font-size:14px;color:var(--ink);white-space:pre-line}
+#popBody>.fiche{grid-column:1/-1}
+@media (max-width:760px){.fiche{grid-template-columns:1fr}}
+#pop #popBody{display:block}
+#pop #popBody>.manager{margin:0 44px 12px 0}

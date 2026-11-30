@@ -42,7 +42,7 @@ function pierreBridgeRequest(params) {
 function pierreReadSheet_() {
   const gid = pierreProp_(PIERRE.GID) || PIERRE.DEFAULT_GID;
   const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheets().filter(function(s) { return String(s.getSheetId()) === gid; })[0];
-  if (!sheet) return { ok: false, error: 'Onglet introuvable (gid ' + gid + ') : renseigne PIERRE_SHEET_GID.' };
+  if (!sheet) return { ok: false, error: 'Onglet introuvable (gid ' + gid + ') : propriété PIERRE_SHEET_GID à renseigner.' };
   const range = sheet.getDataRange(), values = range.getDisplayValues();
   const start = values.findIndex(function(r) { return r.some(function(c) { return String(c).trim(); }); });
   if (start < 0) return { ok: true, version: PIERRE.VERSION, sheet: sheet.getName(), headers: [], rows: [], links: [] };
@@ -91,7 +91,7 @@ function pierreCheckAccess_(params) {
   if (!expected || expected.length < PIERRE.MIN_KEY_LENGTH) return { ok: false, error: 'Clé PIERRE_ACCESS_KEY absente ou trop courte dans Apps Script : lecture refusée.' };
   const cache = CacheService.getScriptCache();
   const fails = Number(cache.get('pierre_fails') || 0);
-  if (fails >= 30) return { ok: false, error: 'Trop de tentatives avec une clé invalide : réessaie dans quelques minutes.' };
+  if (fails >= 30) return { ok: false, error: 'Trop de tentatives avec une clé invalide : nouvel essai possible dans quelques minutes.' };
   if (pierreSafeEqual_(params.key, expected)) return { ok: true };
   cache.put('pierre_fails', String(fails + 1), 600);
   return { ok: false, error: "Clé d'accès absente ou invalide." };
