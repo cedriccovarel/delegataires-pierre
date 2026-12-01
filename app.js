@@ -1,8 +1,8 @@
 import { EXEC_URL } from './config.js?v=1.1.0';
-import { requestSheet } from './bridge.js?v=1.9.1';
+import { requestSheet } from './bridge.js?v=1.9.2';
 import { findDelegataire, profilesAt, isIdf } from './match.js?v=1.2.0';
 import { loadAnru, anruAt } from './anru.js?v=1.4.0';
-import { createNational } from './national.js?v=1.9.0';
+import { createNational } from './national.js?v=1.9.2';
 import { initBailleurs } from './bailleurs.js?v=1.9.0';
 
 const $ = id => document.getElementById(id);
@@ -153,7 +153,10 @@ async function analyze(lat, lon, label = '') {
 // Colonnes du tableur non affichées dans la barre latérale : Criticité, Type de délégation, Années de début / fin de convention.
 // v1.5.0 : masquées par intitulé seulement — l'ajout de la colonne C (liens) a décalé les lettres (F→G, M→N, N→O, O→P).
 const HIDDEN_NAMES = /criticit|type\s+de\s+d[ée]l[ée]gation|ann[ée]e.*convention|convention.*ann[ée]e|d[ée]but.*convention|fin.*convention/i;
-const shownColumn = (h, i) => i > 0 && !HIDDEN_NAMES.test(String(h || ''));
+// v1.9.2 : jamais affichées (fiche, réglages) — NF + valorisé ; BD + valorisé en % ou = ; Démarche Bâtiment durable ; Performance globale ; BEE + en réno manquant.
+const NEVER_SHOWN = [/\bnf\s*\+?\s*valoris/, /\bbd\s*\+?\s*valoris/, /demarche\s+batiment\s+durable/, /performance\s+globale/, /bee\s*\+?\s*(en\s+)?reno.*manquant/];
+const neverShown = h => { const n = String(h || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim(); return NEVER_SHOWN.some(re => re.test(n)); };
+const shownColumn = (h, i) => i > 0 && !HIDDEN_NAMES.test(String(h || '')) && !neverShown(h);
 // v1.5.0 : liens vers des documents (Salesforce, Google Drive…) — adresses fournies par le pont (v1.1) ou écrites en clair.
 // Ouverts dans un nouvel onglet ; l'accès dépend des droits Salesforce / Drive de chaque utilisateur.
 const linkLabel = u => { try { const h = new URL(u).hostname; return /salesforce|force\.com/i.test(h) ? 'Salesforce' : /drive\.google|docs\.google/i.test(h) ? 'Google Drive' : h.replace(/^www\./, ''); } catch { return 'Lien'; } };

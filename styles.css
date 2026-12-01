@@ -267,6 +267,9 @@ dd small{color:var(--muted)}
 .nat-legend i{width:16px;height:11px;border-radius:2px;opacity:.75;flex:0 0 auto}
 .nat-legend i.empty{background:#fff;border:1px solid #4b5a54}
 .nat-note{color:var(--muted)}
+.nat-item{display:flex;align-items:center;gap:7px;cursor:pointer;user-select:none}
+.nat-item input{margin:0;accent-color:var(--forest);cursor:pointer}
+.nat-item:has(input:not(:checked)){opacity:.5}
 
 .bview{position:fixed;inset:0;z-index:1400;background:#f4f6f5}
 .bbar{position:absolute;z-index:1000;top:12px;left:12px;right:12px;display:flex;align-items:center;gap:12px;pointer-events:none}

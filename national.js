@@ -1,3 +1,4 @@
+// v1.9.2 — légende cochable : décocher une couleur masque les zones correspondantes (choix gardé dans le navigateur).
 // v1.9.0 — bouton « National » : chaque territoire du tableur est coloré d'après deux colonnes.
 // 1. « Certification demandée » contient « non » → aplat rouge transparent (prioritaire) ;
 // 2. sinon « BEE intégré dans (les) marges » : AUCUN LABEL CERTIFICATEUR CITÉ = bleu, BEE CITÉ ou Oui = vert, LABELS COFRAC = orange,
@@ -62,22 +63,32 @@ const loadGeo = () => geo ||= Promise.all(['data/departements.geojson', 'data/ep
 export function createNational(map, esc) {
   const group = L.featureGroup(), renderer = L.canvas({ padding: .3 });
   const legend = L.control({ position: 'bottomleft' });
-  legend.onAdd = () => { const d = L.DomUtil.create('div', 'nat-legend'); d.innerHTML = `<b>National</b>${NATIONAL_COLORS.map(([, l, c]) => `<span><i style="background:${c}"></i>${esc(l)}</span>`).join('')}<span><i class="empty"></i>Autre valeur ou vide</span><small class="nat-note"></small>`; return d; };
+  const KEY = 'pierre.national.off';
+  let off; try { off = new Set(JSON.parse(localStorage.getItem(KEY) || '[]')); } catch { off = new Set(); }
+  const save = () => { try { localStorage.setItem(KEY, JSON.stringify([...off])); } catch {} };
+  let shapes = []; // { layer, cls } ; cls '' = autre valeur ou vide
+  const apply = () => { for (const s of shapes) { const on = !off.has(s.cls || 'vide'); if (on && !group.hasLayer(s.layer)) group.addLayer(s.layer); else if (!on && group.hasLayer(s.layer)) group.removeLayer(s.layer); } };
+  const item = (k, l, sw) => `<label class="nat-item"><input type="checkbox" data-cls="${k}" ${off.has(k) ? '' : 'checked'}>${sw}${esc(l)}</label>`;
+  legend.onAdd = () => { const d = L.DomUtil.create('div', 'nat-legend');
+    d.innerHTML = `<b>National</b>${NATIONAL_COLORS.map(([k, l, c]) => item(k, l, `<i style="background:${c}"></i>`)).join('')}${item('vide', 'Autre valeur ou vide', '<i class="empty"></i>')}<small class="nat-note"></small>`;
+    L.DomEvent.disableClickPropagation(d); L.DomEvent.disableScrollPropagation(d);
+    d.addEventListener('change', e => { const k = e.target?.dataset?.cls; if (!k) return; e.target.checked ? off.delete(k) : off.add(k); save(); apply(); });
+    return d; };
   let built = null;
   async function show(sheet) {
     const [dg, eg] = await loadGeo();
     if (built !== sheet) {
-      group.clearLayers();
+      group.clearLayers(); shapes = [];
       const r = assign(sheet, dg.features.map(f => ({ ...f.properties, f })), eg.features.map(f => ({ ...f.properties, f })));
       const style = (cls, lvl) => ({ color: cls ? COLOR[cls] : '#4b5a54', weight: lvl === 'epci' ? 1.2 : .8, opacity: .9, fillColor: cls ? COLOR[cls] : '#ffffff', fillOpacity: cls ? (cls === 'cert' ? .38 : .42) : .05 });
       const tip = t => { const row = t.m.row, c = r.cols; const lab = NATIONAL_COLORS.find(x => x[0] === t.cls)?.[1];
         return `<b>${esc(t.m.name)}</b><br><small>${esc(t.nom)}</small>` + (c.cert >= 0 ? `<br>Certification demandée : ${esc(row[c.cert] || '—')}` : '') + (c.bee >= 0 ? `<br>BEE intégré dans les marges : ${esc(row[c.bee] || '—')}` : '') + (lab ? '' : '<br><i>Sans couleur (valeur non reconnue)</i>'); };
-      for (const t of r.depts) L.geoJSON(t.f, { renderer, style: () => style(t.cls, 'dept') }).bindTooltip(tip(t), { sticky: true }).addTo(group);
-      for (const t of r.epcis) L.geoJSON(t.f, { renderer, style: () => style(t.cls, 'epci') }).bindTooltip(tip(t), { sticky: true }).addTo(group);
+      for (const [list, lvl] of [[r.depts, 'dept'], [r.epcis, 'epci']]) for (const t of list) shapes.push({ cls: t.cls, layer: L.geoJSON(t.f, { renderer, style: () => style(t.cls, lvl) }).bindTooltip(tip(t), { sticky: true }) });
       const miss = [r.cols.cert < 0 && '« Certification demandée »', r.cols.bee < 0 && '« BEE intégré dans les marges »'].filter(Boolean);
       legend.note = `${r.depts.length} départements · ${r.epcis.length} intercommunalités` + (miss.length ? ` · colonne ${miss.join(' et ')} introuvable` : '');
       built = sheet;
     }
+    apply();
     group.addTo(map); group.bringToFront(); legend.addTo(map);
     const n = legend.getContainer()?.querySelector('.nat-note'); if (n) n.textContent = legend.note;
   }
