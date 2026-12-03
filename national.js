@@ -58,7 +58,7 @@ export function assign(sheet, depts, epcis) {
 }
 
 let geo = null;
-const loadGeo = () => geo ||= Promise.all(['data/departements.geojson', 'data/epci.geojson'].map(u => fetch(u).then(r => { if (!r.ok) throw new Error('Contours non chargés (' + u + ')'); return r.json(); })));
+export const loadGeo = () => geo ||= Promise.all(['data/departements.geojson', 'data/epci.geojson'].map(u => fetch(u).then(r => { if (!r.ok) throw new Error('Contours non chargés (' + u + ')'); return r.json(); })));
 
 export function createNational(map, esc) {
   const group = L.featureGroup(), renderer = L.canvas({ padding: .3 });

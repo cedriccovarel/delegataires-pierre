@@ -1,13 +1,14 @@
 import { EXEC_URL } from './config.js?v=1.1.0';
-import { requestSheet } from './bridge.js?v=1.9.2';
+import { requestSheet } from './bridge.js?v=1.11.0';
 import { findDelegataire, profilesAt, isIdf } from './match.js?v=1.2.0';
 import { loadAnru, anruAt } from './anru.js?v=1.4.0';
-import { createNational } from './national.js?v=1.9.2';
+import { createNational } from './national.js?v=1.11.0';
+import { createFilters } from './filters.js?v=1.11.0';
 import { initBailleurs } from './bailleurs.js?v=1.9.0';
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
-const S = { key: '', sheet: null, bailleurs: null, loading: false, marker: null, seq: 0, last: null, anru: null, national: false };
+const S = { key: '', sheet: null, bailleurs: null, loading: false, marker: null, seq: 0, last: null, anru: null, national: false, filtres: false };
 
 /* ---------- Carte : Plan IGN (Géoplateforme), jusqu'au niveau de la rue ---------- */
 const map = L.map('map', { zoomControl: false, minZoom: 5, maxZoom: 19 }).setView([46.6, 2.4], 6);
@@ -66,6 +67,7 @@ async function loadSheet() {
     setDataState(`${S.sheet.rows.length} délégataires chargés`, 'ok'); $('keyDlg').close();
     if (S.last) analyze(...S.last);
     if (S.national) national.show(S.sheet).catch(err => setDataState(err.message, 'warn'));
+    if (S.filtres) filtres.show(S.sheet).catch(err => setDataState(err.message, 'warn'));
     if (VIEWNAME === 'bailleurs') bailleurs.show();
   } catch (err) {
     S.key = ''; setDataState('Délégataires non chargés', 'warn'); askKey(err.message);
@@ -78,6 +80,13 @@ else setDataState('Source Google Sheet non configurée', 'warn');
 
 /* ---------- v1.9.0 : écran d'accueil (tuiles Délégataires à la pierre / Bailleurs), adresse #carte / #bailleurs ---------- */
 let VIEWNAME = 'accueil';
+const national = createNational(map, esc);
+const filtres = createFilters(map, esc, (h, i) => shownColumn(h, i));
+// Filtres et National colorent les mêmes territoires : un seul des deux à la fois.
+function setFiltres(v) { S.filtres = v; $('fltToggle').setAttribute('aria-pressed', String(v)); if (!v) return filtres.hide();
+  if (S.national) { S.national = false; $('natToggle').setAttribute('aria-pressed', 'false'); national.hide(); }
+  if (map.getZoom() > 7) map.flyTo([46.6, 2.4], 6, { duration: .6 });
+  filtres.show(S.sheet).catch(err => { setFiltres(false); setDataState(err.message, 'warn'); }); }
 const bailleurs = initBailleurs({ root: $('bview'), esc, getData: () => S.bailleurs });
 function homeState() {
   const hs = $('homeState'), b = S.bailleurs;
@@ -85,10 +94,15 @@ function homeState() {
   $('homeKey').hidden = !!S.sheet || !EXEC_URL;
 }
 function go(view, push = true) {
-  VIEWNAME = ['carte', 'bailleurs'].includes(view) ? view : 'accueil';
+  VIEWNAME = ['carte', 'bailleurs', 'commerciaux'].includes(view) ? view : 'accueil';
+  // v1.10.0 : « Commerciaux » = la même carte que « Délégataires à la pierre », sans le bouton National (vue nationale éteinte).
+  const comm = VIEWNAME === 'commerciaux'; $('natToggle').hidden = comm; document.body.classList.toggle('v-commerciaux', comm);
+  if (comm && S.national) { S.national = false; $('natToggle').setAttribute('aria-pressed', 'false'); national.hide(); }
+  // v1.11.0 : filtres par colonne — carte « Délégataires à la pierre » uniquement.
+  $('fltToggle').hidden = VIEWNAME !== 'carte'; if (VIEWNAME !== 'carte' && S.filtres) setFiltres(false);
   $('home').hidden = VIEWNAME !== 'accueil'; $('bview').hidden = VIEWNAME !== 'bailleurs';
   if (VIEWNAME !== 'bailleurs') bailleurs.hide();
-  if (VIEWNAME === 'carte') map.invalidateSize();
+  if (VIEWNAME === 'carte' || comm) map.invalidateSize();
   if (VIEWNAME === 'bailleurs') bailleurs.show();
   if (push) { const h = VIEWNAME === 'accueil' ? location.pathname + location.search : '#' + VIEWNAME; history.pushState(null, '', h); }
 }
@@ -98,10 +112,11 @@ $('homeKey').onclick = () => askKey();
 go(location.hash.slice(1), false); homeState();
 
 /* ---------- v1.9.0 : bouton « National » (cliquable / décliquable) ---------- */
-const national = createNational(map, esc);
+$('fltToggle').onclick = () => { if (!S.sheet) return askKey('Données nécessaires pour les filtres.'); setFiltres(!S.filtres); };
 $('natToggle').onclick = async () => {
   if (!S.sheet) return askKey('Données nécessaires pour la vue nationale.');
   S.national = !S.national; $('natToggle').setAttribute('aria-pressed', String(S.national));
+  if (S.national && S.filtres) setFiltres(false);
   if (!S.national) return national.hide();
   if (map.getZoom() > 7) map.flyTo([46.6, 2.4], 6, { duration: .6 });
   try { await national.show(S.sheet); } catch (err) { S.national = false; $('natToggle').setAttribute('aria-pressed', 'false'); setDataState(err.message, 'warn'); }
