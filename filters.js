@@ -1,8 +1,8 @@
 // v1.11.0 — Filtres par colonne (carte « Délégataires à la pierre » seulement).
-// Chaque colonne Oui / Non du tableur devient une case de la légende ; cocher une ou plusieurs cases montre sur la carte
-// les territoires qui ont « Oui » dans TOUTES les colonnes cochées. Rattachement des territoires : mêmes règles que « National »
+// Chaque colonne Oui / Non du tableur devient une case de la légende, avec sa couleur ; chaque mention cochée colore
+// les territoires qui ont « Oui » dans cette colonne (v1.11.1 : une couleur par mention, aplats transparents superposés). Rattachement des territoires : mêmes règles que « National »
 // (départements : ligne DDT sinon ligne « département » ; intercommunalités : SIREN ou même nom).
-import { assign, loadGeo } from './national.js?v=1.11.0';
+import { assign, loadGeo } from './national.js?v=1.11.1';
 
 // Même lecture que la fiche : cellule exactement « Oui » / « Non » (casse et espaces ignorés).
 const isOui = v => /^oui$/i.test(String(v ?? '').trim()), isNon = v => /^non$/i.test(String(v ?? '').trim());
@@ -11,6 +11,9 @@ export function yesNoColumns(sheet, shown) {
   return sheet.headers.map((h, i) => ({ i, label: String(h || `Colonne ${i + 1}`).trim() }))
     .filter(c => shown(sheet.headers[c.i], c.i) && sheet.rows.some(r => isOui(r[c.i]) || isNon(r[c.i])));
 }
+// Palette distincte, attribuée dans l'ordre des colonnes du tableur (stable tant que l'ordre des colonnes ne change pas).
+export const PALETTE = ['#2f9e44', '#2563a8', '#ef8a17', '#7b3fb5', '#d6336c', '#0c8599', '#b08900', '#c92a2a', '#364fc7', '#5c940d', '#e8590c', '#862e9c', '#1098ad', '#868e96'];
+export const colorOf = k => PALETTE[k % PALETTE.length];
 export const matches = (row, cols) => cols.length > 0 && cols.every(i => isOui(row[i]));
 
 export function createFilters(map, esc, shown) {
@@ -19,19 +22,21 @@ export function createFilters(map, esc, shown) {
   let on; try { on = new Set(JSON.parse(localStorage.getItem(KEY) || '[]')); } catch { on = new Set(); }
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify([...on])); } catch {} };
   let cols = [], terr = [], built = null;
-  const checked = () => cols.filter(c => on.has(c.label)).map(c => c.i);
-  function apply() {
-    const ci = checked(); group.clearLayers(); let nd = 0, ne = 0;
-    if (ci.length) for (const t of terr) if (matches(t.m.row, ci)) { (t.lvl === 'dept' ? nd++ : ne++);
-      group.addLayer(L.geoJSON(t.f, { renderer, style: () => ({ color: '#1f7a3a', weight: t.lvl === 'epci' ? 1.2 : .8, opacity: .9, fillColor: '#2f9e44', fillOpacity: .45 }) })
-        .bindTooltip(`<b>${esc(t.m.name)}</b><br><small>${esc(t.nom)}</small>${ci.map(i => `<br>${esc(cols.find(c => c.i === i).label)} : Oui`).join('')}`, { sticky: true })); }
+    function apply() {
+    const sel = cols.map((c, k) => ({ ...c, color: colorOf(k) })).filter(c => on.has(c.label)); group.clearLayers(); const seen = new Set();
+    // Une couche par mention cochée ; un territoire « Oui » à plusieurs mentions reçoit les aplats superposés.
+    for (const c of sel) for (const t of terr) if (isOui(t.m.row[c.i])) { seen.add(t);
+      const all = sel.filter(x => isOui(t.m.row[x.i]));
+      group.addLayer(L.geoJSON(t.f, { renderer, style: () => ({ color: c.color, weight: t.lvl === 'epci' ? 1.4 : 1, opacity: .95, fillColor: c.color, fillOpacity: all.length > 1 ? .3 : .45 }) })
+        .bindTooltip(`<b>${esc(t.m.name)}</b><br><small>${esc(t.nom)}</small>${all.map(x => `<br><i class="flt-sw" style="background:${x.color}"></i>${esc(x.label)} : Oui`).join('')}`, { sticky: true })); }
     group.bringToFront();
+    const nd = [...seen].filter(t => t.lvl === 'dept').length, ne = seen.size - nd;
     const n = legend.getContainer()?.querySelector('.flt-note');
-    if (n) n.textContent = !ci.length ? 'Cocher une mention pour voir les territoires « Oui ».' : `${nd} département${nd > 1 ? 's' : ''} · ${ne} intercommunalité${ne > 1 ? 's' : ''} avec « Oui »${ci.length > 1 ? ' à toutes les mentions cochées' : ''}`;
+    if (n) n.textContent = !sel.length ? 'Cocher une mention pour voir les territoires « Oui ».' : `${nd} département${nd > 1 ? 's' : ''} · ${ne} intercommunalité${ne > 1 ? 's' : ''} avec « Oui » à au moins une mention cochée${sel.length > 1 ? ' (couleurs superposées si plusieurs)' : ''}`;
   }
   legend.onAdd = () => { const d = L.DomUtil.create('div', 'nat-legend flt-legend');
     const cnt = c => terr.filter(t => isOui(t.m.row[c.i])).length;
-    d.innerHTML = `<b>Filtres <small>territoires « Oui »</small></b><div class="flt-list">${cols.map(c => `<label class="nat-item"><input type="checkbox" data-col="${esc(c.label)}" ${on.has(c.label) ? 'checked' : ''}><i style="background:#2f9e44"></i>${esc(c.label)} <small class="flt-n">${cnt(c)}</small></label>`).join('') || '<span>Aucune colonne Oui / Non trouvée.</span>'}</div>
+    d.innerHTML = `<b>Filtres <small>territoires « Oui »</small></b><div class="flt-list">${cols.map((c, k) => `<label class="nat-item"><input type="checkbox" data-col="${esc(c.label)}" ${on.has(c.label) ? 'checked' : ''}><i style="background:${colorOf(k)}"></i>${esc(c.label)} <small class="flt-n">${cnt(c)}</small></label>`).join('') || '<span>Aucune colonne Oui / Non trouvée.</span>'}</div>
       <div class="flt-act"><button type="button" class="flt-clear">Tout décocher</button></div><small class="flt-note nat-note"></small>`;
     L.DomEvent.disableClickPropagation(d); L.DomEvent.disableScrollPropagation(d);
     d.addEventListener('change', e => { const k = e.target?.dataset?.col; if (k == null) return; e.target.checked ? on.add(k) : on.delete(k); save(); apply(); });

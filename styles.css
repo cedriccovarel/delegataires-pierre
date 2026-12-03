@@ -307,3 +307,4 @@ dd small{color:var(--muted)}
 .tile-ic-c::before{content:"";position:absolute;left:16px;top:9px;width:12px;height:12px;border-radius:50%;background:var(--forest)}.tile-ic-c::after{content:"";position:absolute;left:11px;top:24px;width:22px;height:11px;border-radius:11px 11px 3px 3px;background:var(--forest2)}
 .nat-toggle[hidden]{display:none!important}
 .flt-legend{max-width:300px}.flt-list{display:grid;gap:3px;max-height:46vh;overflow:auto;padding-right:4px}.flt-legend b small{font-weight:400;color:var(--muted)}.flt-n{margin-left:auto;color:var(--muted)}.flt-act button{border:0;background:none;color:var(--forest);font:inherit;font-size:12px;text-decoration:underline;cursor:pointer;padding:0}
+.flt-sw{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px;vertical-align:-1px}
