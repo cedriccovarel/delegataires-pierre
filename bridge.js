@@ -13,8 +13,9 @@ function isWithin(source, host) {
 export class AuthError extends Error { constructor(m) { super(m); this.authError = true; } }
 
 // v1.8.0 : bridgeRequest envoie des paramètres quelconques (lecture, ou mise à jour depuis la page de test).
-export const requestSheet = (execUrl, key, timeoutMs = 60000) => bridgeRequest(execUrl, { key }, timeoutMs);
-export function bridgeRequest(execUrl, params, timeoutMs = 20000) {
+// v1.13.0 : onStage('pret') quand le pont Google a répondu présent (sert à la barre de progression).
+export const requestSheet = (execUrl, key, timeoutMs = 60000, onStage) => bridgeRequest(execUrl, { key }, timeoutMs, onStage);
+export function bridgeRequest(execUrl, params, timeoutMs = 20000, onStage) {
   const token = randomToken();
   const iframe = document.createElement('iframe');
   iframe.title = 'Pont Apps Script'; iframe.setAttribute('aria-hidden', 'true'); iframe.tabIndex = -1;
@@ -34,6 +35,7 @@ export function bridgeRequest(execUrl, params, timeoutMs = 20000) {
         if (m.refused) return done(reject, new Error(m.error));
         if (target) return;
         target = e.source; origin = e.origin; clearInterval(probe);
+        try { onStage && onStage('pret'); } catch {}
         target.postMessage({ type: 'PIERRE_BRIDGE_REQUEST', id, params, token }, origin);
         return;
       }

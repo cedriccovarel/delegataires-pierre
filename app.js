@@ -1,9 +1,9 @@
 import { EXEC_URL } from './config.js?v=1.1.0';
-import { requestSheet } from './bridge.js?v=1.12.1';
+import { requestSheet } from './bridge.js?v=1.13.0';
 import { findDelegataire, profilesAt, isIdf } from './match.js?v=1.2.0';
 import { loadAnru, anruAt } from './anru.js?v=1.4.0';
-import { createNational } from './national.js?v=1.12.1';
-import { createFilters } from './filters.js?v=1.12.1';
+import { createNational } from './national.js?v=1.13.0';
+import { createFilters } from './filters.js?v=1.13.0';
 import { initBailleurs } from './bailleurs.js?v=1.9.0';
 
 const $ = id => document.getElementById(id);
@@ -56,23 +56,41 @@ loadAnru().then(idx => {
 function setDataState(text, kind = '') { const el = $('dataState'); el.textContent = text; el.className = 'data ' + kind; }
 function askKey(msg = '') { if (!EXEC_URL) return; $('keyErr').textContent = msg; if (!$('keyDlg').open) $('keyDlg').showModal(); $('keyInput').focus(); }
 
+/* v1.13.0 : barre de progression pendant le chargement. Le pont ne renvoie qu'une réponse : l'avancement est estimé
+   d'après la durée du dernier chargement sur ce poste (seule cette durée est gardée), puis la barre se termine à la réception. */
+const PROG_KEY = 'pierre.dureeChargement';
+function progress() {
+  let expected = 20000; try { expected = Math.min(90000, Math.max(3000, Number(localStorage.getItem(PROG_KEY)) || 20000)); } catch {}
+  const box = $('keyProg'), fill = $('keyProgFill'), txt = $('keyProgTxt'), bar = box.firstElementChild, t0 = performance.now();
+  let stage = 'Connexion au pont Google…', timer = null;
+  const set = p => { fill.style.width = p + '%'; bar.setAttribute('aria-valuenow', String(Math.round(p))); };
+  const tick = () => { const el = performance.now() - t0, p = 95 * (1 - Math.exp(-2.2 * el / expected)); set(p); txt.textContent = `${stage} ${Math.round(el / 1000)} s`; };
+  box.hidden = false; box.classList.remove('done', 'fail'); set(0); tick(); timer = setInterval(tick, 200);
+  return {
+    stage: s => { stage = s; tick(); },
+    end: ok => { clearInterval(timer); if (ok) { const d = performance.now() - t0; try { localStorage.setItem(PROG_KEY, String(Math.round(d))); } catch {} set(100); box.classList.add('done'); txt.textContent = `Chargé en ${Math.round(d / 1000)} s`; }
+      else { box.classList.add('fail'); box.hidden = true; } }
+  };
+}
+
 async function loadSheet() {
   S.loading = true; setDataState('Chargement des délégataires…'); $('keyOk').disabled = true;
+  const prog = progress();
   try {
-    const t0 = performance.now(), r = await requestSheet(EXEC_URL, S.key);
+    const t0 = performance.now(), r = await requestSheet(EXEC_URL, S.key, 60000, st => { if (st === 'pret') prog.stage('Lecture du tableur…'); });
     // v1.12.0 : temps de chargement (pont v1.4 : détail par étape côté Google, ou « cache »).
     console.info('[délégataires] chargement', Math.round(performance.now() - t0), 'ms au total ; côté Google :', r.timing || '(pont antérieur à v1.4)');
     S.sheet = { headers: r.headers || [], rows: r.rows || [], links: Array.isArray(r.links) ? r.links : [], rowNumbers: Array.isArray(r.rowNumbers) ? r.rowNumbers : [], canWrite: !!r.canWrite, version: r.version || '' };
     // v1.9.0 : onglet BAILLEURS (pont v1.3) ; un pont plus ancien ne le transmet pas.
     S.bailleurs = r.bailleurs || { ok: false, error: 'Onglet BAILLEURS non transmis : pont Apps Script v1.3 à déployer.' };
     window.dispatchEvent(new CustomEvent('pierre:sheet'));
-    setDataState(`${S.sheet.rows.length} délégataires chargés`, 'ok'); $('keyDlg').close();
+    prog.end(true); setDataState(`${S.sheet.rows.length} délégataires chargés`, 'ok'); setTimeout(() => { if ($('keyDlg').open) $('keyDlg').close(); $('keyProg').hidden = true; }, 450);
     if (S.last) analyze(...S.last);
     if (S.national) national.show(S.sheet).catch(err => setDataState(err.message, 'warn'));
     if (S.filtres) filtres.show(S.sheet).catch(err => setDataState(err.message, 'warn'));
     if (VIEWNAME === 'bailleurs') bailleurs.show();
   } catch (err) {
-    S.key = ''; setDataState('Délégataires non chargés', 'warn'); askKey(err.message);
+    prog.end(false); S.key = ''; setDataState('Délégataires non chargés', 'warn'); askKey(err.message);
   } finally { S.loading = false; $('keyOk').disabled = false; homeState(); }
 }
 $('keyForm').addEventListener('submit', e => { e.preventDefault(); S.key = $('keyInput').value.trim(); $('keyInput').value = ''; loadSheet(); });

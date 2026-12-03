@@ -310,3 +310,8 @@ dd small{color:var(--muted)}
 .flt-sw{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px;vertical-align:-1px}
 /* v1.12.1 : légende des filtres de taille fixe, quel que soit le nombre de cases cochées */
 .flt-legend{width:300px;max-width:calc(100vw - 24px);box-sizing:border-box}.flt-legend .flt-note{display:block;height:2.8em;line-height:1.4em;overflow:hidden}
+/* v1.13.0 : barre de progression du chargement (fenêtre de la clé) */
+.kprog{display:grid;gap:4px;margin:10px 0 2px}.kprog-bar{height:8px;border-radius:4px;background:var(--mint);overflow:hidden}
+.kprog-bar i{display:block;height:100%;width:0;background:var(--forest);border-radius:4px;transition:width .2s linear}
+.kprog small{font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}.kprog.done .kprog-bar i{background:var(--forest2)}
+@media (prefers-reduced-motion:reduce){.kprog-bar i{transition:none}}
