@@ -243,7 +243,7 @@ dd small{color:var(--muted)}
 .home-btn:focus-visible{outline:2px solid var(--forest2);outline-offset:2px}
 .home{position:fixed;inset:0;z-index:1500;overflow:auto;background:var(--bg);display:grid;place-items:center;padding:32px 16px}
 .home-in{width:min(860px,100%);text-align:center}
-.home-logo{height:56px;margin:0 0 18px}
+.home-logo{height:96px;max-width:100%;object-fit:contain;margin:0 0 22px}
 .home h1{margin:0 0 6px;font-size:26px;color:var(--forest)}
 .home-state{margin:0 0 26px;color:var(--muted);font-size:14px;min-height:1.4em}
 .tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:18px}
