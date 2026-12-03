@@ -1,9 +1,9 @@
 import { EXEC_URL } from './config.js?v=1.1.0';
-import { requestSheet } from './bridge.js?v=1.11.1';
+import { requestSheet } from './bridge.js?v=1.12.0';
 import { findDelegataire, profilesAt, isIdf } from './match.js?v=1.2.0';
 import { loadAnru, anruAt } from './anru.js?v=1.4.0';
-import { createNational } from './national.js?v=1.11.1';
-import { createFilters } from './filters.js?v=1.11.1';
+import { createNational } from './national.js?v=1.12.0';
+import { createFilters } from './filters.js?v=1.12.0';
 import { initBailleurs } from './bailleurs.js?v=1.9.0';
 
 const $ = id => document.getElementById(id);
@@ -59,7 +59,9 @@ function askKey(msg = '') { if (!EXEC_URL) return; $('keyErr').textContent = msg
 async function loadSheet() {
   S.loading = true; setDataState('Chargement des délégataires…'); $('keyOk').disabled = true;
   try {
-    const r = await requestSheet(EXEC_URL, S.key);
+    const t0 = performance.now(), r = await requestSheet(EXEC_URL, S.key);
+    // v1.12.0 : temps de chargement (pont v1.4 : détail par étape côté Google, ou « cache »).
+    console.info('[délégataires] chargement', Math.round(performance.now() - t0), 'ms au total ; côté Google :', r.timing || '(pont antérieur à v1.4)');
     S.sheet = { headers: r.headers || [], rows: r.rows || [], links: Array.isArray(r.links) ? r.links : [], rowNumbers: Array.isArray(r.rowNumbers) ? r.rowNumbers : [], canWrite: !!r.canWrite, version: r.version || '' };
     // v1.9.0 : onglet BAILLEURS (pont v1.3) ; un pont plus ancien ne le transmet pas.
     S.bailleurs = r.bailleurs || { ok: false, error: 'Onglet BAILLEURS non transmis : pont Apps Script v1.3 à déployer.' };

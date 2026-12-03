@@ -14,9 +14,20 @@
  * Lancer configurerSecurite() pour vérifier la configuration.
  *
  * v1.3 : la lecture renvoie aussi l'onglet « BAILLEURS » (Département, Bailleur social, Contact(s)) pour la vue Bailleurs du site.
+ * v1.4 : chargement accéléré.
+ *   - Les adresses des liens posés sur un texte (lecture lente « texte enrichi ») ne sont cherchées que dans les colonnes à liens :
+ *     colonne C, colonnes dont l'intitulé parle de lien / document / Salesforce / Drive / URL, et colonnes contenant une formule
+ *     LIEN_HYPERTEXTE ou une adresse en clair. Propriété facultative PIERRE_LINK_COLUMNS (ex. « C,H ») pour en ajouter.
+ *     Les VALEURS de toutes les colonnes restent lues en entier à chaque lecture.
+ *   - Résultat gardé 5 min en mémoire (CacheService), vidé à chaque modification envoyée depuis le site.
+ *     Une modification faite directement dans la feuille apparaît donc au plus tard 5 min après.
+ *   - Temps de chaque étape renvoyé dans « timing » (affiché dans la console du navigateur).
  */
 const PIERRE = {
-  VERSION: '1.3',
+  VERSION: '1.4',
+  CACHE_S: 300,
+  CACHE_KEY: 'pierre_data_v14',
+  LINK_COLS: 'PIERRE_LINK_COLUMNS',
   BAILLEURS: 'BAILLEURS',
   DEFAULT_GID: '1819788546',
   MIN_KEY_LENGTH: 16,
@@ -41,13 +52,39 @@ function pierreBridgeRequest(params) {
     const access = pierreCheckAccess_(params || {});
     if (!access.ok) return { ok: false, authError: true, error: access.error };
     if (String(params.mode || '') === 'update') return pierreUpdate_(params);
-    return pierreReadSheet_();
+    return pierreReadCached_();
   } catch (error) {
     return { ok: false, error: String(error && error.message ? error.message : error) };
   }
 }
 
+// v1.4 : lecture gardée en mémoire 5 min (données compressées, découpées en morceaux de 90 000 caractères : limite CacheService 100 Ko).
+function pierreReadCached_() {
+  const t0 = Date.now(), cache = CacheService.getScriptCache();
+  try {
+    const meta = cache.get(PIERRE.CACHE_KEY);
+    if (meta) {
+      const n = Number(meta), keys = []; for (let i = 0; i < n; i++) keys.push(PIERRE.CACHE_KEY + '_' + i);
+      const got = cache.getAll(keys), parts = keys.map(function(k) { return got[k]; });
+      if (parts.every(function(x) { return x != null; })) {
+        const json = Utilities.unzip(Utilities.newBlob(Utilities.base64Decode(parts.join('')), 'application/zip'))[0].getDataAsString('UTF-8');
+        const out = JSON.parse(json); out.timing = { cache: true, total: Date.now() - t0, lueA: out.readAt }; return out;
+      }
+    }
+  } catch (e) {}
+  const out = pierreReadSheet_();
+  if (out && out.ok) try {
+    const b64 = Utilities.base64Encode(Utilities.zip([Utilities.newBlob(JSON.stringify(out), 'application/json', 'd.json')]).getBytes()), map = {}, size = 90000;
+    const n = Math.ceil(b64.length / size); for (let i = 0; i < n; i++) map[PIERRE.CACHE_KEY + '_' + i] = b64.slice(i * size, (i + 1) * size);
+    if (n <= 80) { cache.putAll(map, PIERRE.CACHE_S); cache.put(PIERRE.CACHE_KEY, String(n), PIERRE.CACHE_S); }
+  } catch (e) {}
+  if (out && out.timing) out.timing.total = Date.now() - t0;
+  return out;
+}
+function pierreClearCache_() { try { CacheService.getScriptCache().remove(PIERRE.CACHE_KEY); } catch (e) {} }
+
 function pierreReadSheet_() {
+  const T = { cache: false }, t0 = Date.now();
   const gid = pierreProp_(PIERRE.GID) || PIERRE.DEFAULT_GID;
   const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheets().filter(function(s) { return String(s.getSheetId()) === gid; })[0];
   if (!sheet) return { ok: false, error: 'Onglet introuvable (gid ' + gid + ') : propriété PIERRE_SHEET_GID à renseigner.' };
@@ -56,13 +93,27 @@ function pierreReadSheet_() {
   if (start < 0) return { ok: true, version: PIERRE.VERSION, sheet: sheet.getName(), headers: [], rows: [], links: [] };
   // V1.1 : adresses des liens (Salesforce, Google Drive…) — le texte affiché d'une cellule ne contient pas l'adresse
   // d'un lien posé sur un texte ni d'une formule LIEN_HYPERTEXTE / HYPERLINK. Seules les adresses http(s) sont transmises.
-  let rich = null, formulas = null;
-  try { rich = range.getRichTextValues(); } catch (e) {}
+  T.valeurs = Date.now() - t0; let t1 = Date.now();
+  // v1.4 : texte enrichi (lent) lu seulement pour les colonnes à liens ; formules lues partout (rapide).
+  let formulas = null;
   try { formulas = range.getFormulas(); } catch (e) {}
+  const nc = values[start].length, linkCols = {};
+  linkCols[2] = true; // colonne C
+  values[start].forEach(function(h, c) { if (/lien|document|doc\b|salesforce|drive|url|http/i.test(String(h))) linkCols[c] = true; });
+  for (let r = start + 1; r < values.length; r++) for (let c = 0; c < nc; c++) {
+    if (linkCols[c]) continue;
+    if (/https?:\/\//i.test(String(values[r][c])) || (formulas && /HYPERLINK|LIEN_HYPERTEXTE/i.test(String(formulas[r][c])))) linkCols[c] = true;
+  }
+  String(pierreProp_(PIERRE.LINK_COLS) || '').split(/[,; ]+/).forEach(function(l) { l = l.trim().toUpperCase(); if (!/^[A-Z]{1,2}$/.test(l)) return;
+    let n = 0; for (let i = 0; i < l.length; i++) n = n * 26 + (l.charCodeAt(i) - 64); linkCols[n - 1] = true; });
+  const rich = {};
+  Object.keys(linkCols).forEach(function(c) { c = Number(c); if (c >= nc) return;
+    try { rich[c] = sheet.getRange(range.getRow(), range.getColumn() + c, values.length, 1).getRichTextValues(); } catch (e) {} });
+  T.colonnesLiens = Object.keys(rich).map(function(c) { return pierreColLetter_(Number(c)); }).join(',');
   const linksAt = function(r, c) {
     const out = [];
     const add = function(u) { u = String(u || '').trim(); if (/^https?:\/\//i.test(u) && out.indexOf(u) < 0) out.push(u); };
-    const rt = rich && rich[r] && rich[r][c];
+    const rt = rich[c] && rich[c][r] && rich[c][r][0];
     if (rt) { add(rt.getLinkUrl()); rt.getRuns().forEach(function(run) { add(run.getLinkUrl()); }); }
     const f = formulas && formulas[r] && formulas[r][c];
     if (f) { const re = /(?:HYPERLINK|LIEN_HYPERTEXTE)\(\s*"([^"]+)"/gi; let m; while ((m = re.exec(f))) add(m[1]); }
@@ -73,12 +124,16 @@ function pierreReadSheet_() {
   for (let r = start + 1; r < values.length; r++) if (String(values[r][0]).trim()) kept.push(r);
   const rows = kept.map(function(r) { return values[r]; });
   const links = kept.map(function(r) { const m = {}; let any = false; for (let c = 0; c < values[r].length; c++) { const l = linksAt(r, c); if (l.length) { m[c] = l; any = true; } } return any ? m : null; });
-  return { ok: true, version: PIERRE.VERSION, sheet: sheet.getName(), headers: values[start], rows: rows, links: links, bailleurs: pierreReadBailleurs_(),
+  T.liens = Date.now() - t1; t1 = Date.now();
+  const bailleurs = pierreReadBailleurs_(); T.bailleurs = Date.now() - t1;
+  return { ok: true, version: PIERRE.VERSION, timing: T, sheet: sheet.getName(), headers: values[start], rows: rows, links: links, bailleurs: bailleurs,
     rowNumbers: kept.map(function(r) { return r + 1; }), headerRow: start + 1, canWrite: !!pierreProp_(PIERRE.WRITE_KEY), readAt: new Date().toISOString() };
 }
 
 // v1.3 : onglet « BAILLEURS » (nom sans tenir compte de la casse ni des espaces) ; lignes non vides, valeurs affichées.
 // Les cellules fusionnées (département sur plusieurs lignes) sont complétées par le site.
+function pierreColLetter_(c) { let s = ''; c += 1; while (c > 0) { const m = (c - 1) % 26; s = String.fromCharCode(65 + m) + s; c = Math.floor((c - 1) / 26); } return s; }
+
 function pierreReadBailleurs_() {
   const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheets().filter(function(s) { return s.getName().trim().toUpperCase() === PIERRE.BAILLEURS; })[0];
   if (!sheet) return { ok: false, error: 'Onglet « ' + PIERRE.BAILLEURS + ' » introuvable dans le classeur.' };
@@ -122,7 +177,7 @@ function pierreUpdate_(params) {
       journal.appendRow([now, row, String(values[row - 1][0]), header, cur, newV, source]);
       return { row: row, col: col, ok: true };
     });
-    SpreadsheetApp.flush();
+    SpreadsheetApp.flush(); pierreClearCache_();
     return { ok: true, results: results, written: results.filter(function(r) { return r.ok; }).length };
   } finally { lock.releaseLock(); }
 }

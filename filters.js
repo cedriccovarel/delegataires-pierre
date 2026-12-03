@@ -2,7 +2,7 @@
 // Chaque colonne Oui / Non du tableur devient une case de la légende, avec sa couleur ; chaque mention cochée colore
 // les territoires qui ont « Oui » dans cette colonne (v1.11.1 : une couleur par mention, aplats transparents superposés). Rattachement des territoires : mêmes règles que « National »
 // (départements : ligne DDT sinon ligne « département » ; intercommunalités : SIREN ou même nom).
-import { assign, loadGeo } from './national.js?v=1.11.1';
+import { assign, loadGeo } from './national.js?v=1.12.0';
 
 // Même lecture que la fiche : cellule exactement « Oui » / « Non » (casse et espaces ignorés).
 const isOui = v => /^oui$/i.test(String(v ?? '').trim()), isNon = v => /^non$/i.test(String(v ?? '').trim());
