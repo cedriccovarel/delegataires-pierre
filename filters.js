@@ -2,7 +2,7 @@
 // Chaque colonne Oui / Non du tableur devient une case de la légende, avec sa couleur ; chaque mention cochée colore
 // les territoires qui ont « Oui » dans cette colonne (v1.11.1 : une couleur par mention, aplats transparents superposés). Rattachement des territoires : mêmes règles que « National »
 // (départements : ligne DDT sinon ligne « département » ; intercommunalités : SIREN ou même nom).
-import { assign, loadGeo } from './national.js?v=1.12.0';
+import { assign, loadGeo } from './national.js?v=1.12.1';
 
 // Même lecture que la fiche : cellule exactement « Oui » / « Non » (casse et espaces ignorés).
 const isOui = v => /^oui$/i.test(String(v ?? '').trim()), isNon = v => /^non$/i.test(String(v ?? '').trim());
@@ -32,7 +32,8 @@ export function createFilters(map, esc, shown) {
     group.bringToFront();
     const nd = [...seen].filter(t => t.lvl === 'dept').length, ne = seen.size - nd;
     const n = legend.getContainer()?.querySelector('.flt-note');
-    if (n) n.textContent = !sel.length ? 'Cocher une mention pour voir les territoires « Oui ».' : `${nd} département${nd > 1 ? 's' : ''} · ${ne} intercommunalité${ne > 1 ? 's' : ''} avec « Oui » à au moins une mention cochée${sel.length > 1 ? ' (couleurs superposées si plusieurs)' : ''}`;
+    // v1.12.1 : texte de même longueur quel que soit le nombre de cases cochées (légende de taille fixe).
+    if (n) n.textContent = !sel.length ? 'Cocher une mention pour voir les territoires « Oui ».' : `${nd} dép. · ${ne} interco. avec « Oui » (mentions cochées)`;
   }
   legend.onAdd = () => { const d = L.DomUtil.create('div', 'nat-legend flt-legend');
     const cnt = c => terr.filter(t => isOui(t.m.row[c.i])).length;
