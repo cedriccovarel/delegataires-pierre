@@ -31,7 +31,8 @@ export function initSettings(a) {
   const dlg = document.createElement('dialog');
   dlg.id = 'setDlg'; dlg.className = 'set'; dlg.setAttribute('aria-label', 'Paramètres : mise à jour des délégataires');
   document.body.appendChild(dlg);
-  btn.onclick = () => { draw(); dlg.showModal(); };
+  // v1.19.0 : clé d'écriture demandée une seule fois (premier clic), gardée en mémoire de l'onglet seulement
+  btn.onclick = () => { if (!T.writeKey && !T.keySkip) T.keyStep = true; draw(); dlg.showModal(); dlg.querySelector('[data-wkey-first]')?.focus(); };
   dlg.addEventListener('click', onClick); dlg.addEventListener('input', onInput); dlg.addEventListener('change', onChange); dlg.addEventListener('keydown', onKey);
   // zone de dépôt : glisser un fichier sur la zone (ou n'importe où dans la fenêtre quand un délégataire est choisi)
   dlg.addEventListener('dragover', e => { if (T.sel < 0 || ![...(e.dataTransfer?.types || [])].includes('Files')) return; e.preventDefault(); dlg.querySelector('[data-drop]')?.classList.add('over'); });
@@ -57,6 +58,7 @@ function draw() {
   // v1.17.0 : mode lecteur = fenêtre pleine largeur, liste masquée, lecteur agrandi à côté des champs
   dlg.classList.toggle('reading', !!sh && T.sel >= 0 && T.mode === 'pdf');
   if (!sh) { dlg.innerHTML = `<div class="set-head"><h2>Paramètres</h2><button class="close" data-close type="button" aria-label="Fermer">×</button></div><p class="set-empty">Saisie de la clé d’accès nécessaire pour charger la liste des délégataires.</p>`; return; }
+  if (T.keyStep) { dlg.innerHTML = keyScreen(); return; }
   const q = norm(T.q || ''), list = sh.rows.map((r, ri) => ({ ri, n: name(ri) })).filter(x => x.n && (!q || norm(x.n).includes(q)));
   const pendingOf = ri => [...T.pending.values()].filter(p => p.ri === ri).length;
   dlg.innerHTML = `<div class="set-head"><h2>Mise à jour des délégataires</h2><button class="close" data-close type="button" aria-label="Fermer">×</button></div>
@@ -64,7 +66,7 @@ function draw() {
       <ul>${list.map(x => `<li><button type="button" data-pick="${x.ri}" class="${x.ri === T.sel ? 'on' : ''}">${esc(x.n)}${pendingOf(x.ri) ? ` <span class="badge">${pendingOf(x.ri)}</span>` : ''}</button></li>`).join('')}</ul>
       <p class="set-count">${list.length} délégataire${list.length > 1 ? 's' : ''}</p></nav>
       <section class="set-detail">${T.sel >= 0 ? detail() : '<p class="set-empty">Choisir un délégataire dans la liste.</p>'}</section></div>
-    <div class="set-foot"><span>${T.pending.size ? `<b>${T.pending.size}</b> modification${T.pending.size > 1 ? 's' : ''} en attente d’envoi${sh.canWrite ? '' : ' · écriture non activée dans le script (PIERRE_WRITE_KEY)'}` : 'Aucune modification en attente'}</span>
+    <div class="set-foot"><button type="button" class="set-keystate" data-wkey-forget title="${T.writeKey ? 'Oublier la clé d’écriture de cet onglet' : 'Saisir la clé d’écriture'}">${T.writeKey ? 'Clé d’écriture enregistrée' : 'Sans clé d’écriture'}</button><span>${T.pending.size ? `<b>${T.pending.size}</b> modification${T.pending.size > 1 ? 's' : ''} en attente d’envoi${sh.canWrite ? '' : ' · écriture non activée dans le script (PIERRE_WRITE_KEY)'}` : 'Aucune modification en attente'}</span>
       ${T.pending.size ? '<button type="button" class="ghost" data-undo-all>Tout annuler</button>' : ''}<button type="button" class="btn" data-send ${T.pending.size ? '' : 'disabled'}>Envoyer à la feuille</button></div>`;
   // v1.18.0 : onglet lecteur → dossier Drive de la ligne ouvert automatiquement (une fois par délégataire)
   if (T.mode === 'pdf' && T.sel >= 0 && T.drive?.ri !== T.sel) { const ri = T.sel, l = rowDriveLink(ri); T.drive = { ri, stack: [] }; if (l) setTimeout(() => { if (T.sel === ri) loadDrive(l); }); }
@@ -183,13 +185,13 @@ async function send() {
   const box = document.createElement('div'); box.className = 'set-send';
   box.innerHTML = `<h3>Envoyer ${list.length} modification${list.length > 1 ? 's' : ''} à la feuille</h3>
     <ul>${list.map(p => `<li><b>${esc(name(p.ri))}</b> · ${esc(sh.headers[p.ci])} : ${esc(p.old || '(vide)')} → <b>${esc(p.value || '(vide)')}</b></li>`).join('')}</ul>
-    <label>Clé d’écriture <input type="password" data-wkey autocomplete="off" value="${esc(T.writeKey)}"></label>
+    ${T.writeKey ? '' : '<label>Clé d’écriture <input type="password" data-wkey autocomplete="off"></label>'}
     <p class="err" data-send-err role="alert"></p><div class="row"><button type="button" class="ghost" data-send-cancel>Annuler</button><button type="button" class="btn" data-send-go>Envoyer</button></div>`;
-  $('setDlg').appendChild(box); box.querySelector('[data-wkey]').focus();
+  $('setDlg').appendChild(box); (box.querySelector('[data-wkey]') || box.querySelector('[data-send-go]')).focus();
 }
 async function sendGo(box) {
   const sh = sheet(), list = [...T.pending.entries()], err = box.querySelector('[data-send-err]'), go = box.querySelector('[data-send-go]');
-  T.writeKey = box.querySelector('[data-wkey]').value.trim();
+  const wk = box.querySelector('[data-wkey]'); if (wk) T.writeKey = wk.value.trim();
   if (T.writeKey.length < 16) { err.textContent = 'Clé d’écriture trop courte.'; return; }
   go.disabled = true; err.textContent = 'Envoi en cours…';
   try {
@@ -199,7 +201,7 @@ async function sendGo(box) {
     (r.results || []).forEach((res, i) => { const [key, p] = list[i]; if (res.ok) T.pending.delete(key); else failed.push(`${name(p.ri)} · ${sh.headers[p.ci]} : ${res.error}${res.conflict ? ` (valeur actuelle : « ${res.current} »)` : ''}`); });
     if (failed.length) { err.innerHTML = `${r.written} écrite${r.written > 1 ? 's' : ''}, ${failed.length} refusée${failed.length > 1 ? 's' : ''} :<br>${failed.map(api.esc).join('<br>')}`; go.disabled = false; draw(); $('setDlg').appendChild(box); return; }
     box.remove(); draw(); toastSet(`${r.written} modification${r.written > 1 ? 's' : ''} enregistrée${r.written > 1 ? 's' : ''} dans la feuille.`);
-  } catch (e) { if (e.authError) T.writeKey = ''; err.textContent = e.message; go.disabled = false; }
+  } catch (e) { if (e.authError && T.writeKey) { T.writeKey = ''; box.remove(); draw(); send(); $('setDlg').querySelector('.set-send [data-send-err]').textContent = e.message; return; } err.textContent = e.message; go.disabled = false; }
 }
 // tests locaux : faux pont (127.0.0.1 / localhost seulement)
 function bridge(params, timeout = 60000) {
@@ -212,6 +214,9 @@ function toastSet(msg) { const t = document.createElement('p'); t.className = 's
 function onClick(e) {
   const b = e.target.closest('button'); if (!b) return;
   if (b.matches('[data-close]')) return $('setDlg').close();
+  if (b.matches('[data-wkey-go]')) return checkKey();
+  if (b.matches('[data-wkey-skip]')) { T.keyStep = false; T.keySkip = true; return draw(); }
+  if (b.matches('[data-wkey-forget]')) { T.writeKey = ''; T.keySkip = false; T.keyStep = true; draw(); return $('setDlg').querySelector('[data-wkey-first]')?.focus(); }
   if (b.dataset.pick != null) { T.sel = Number(b.dataset.pick); return draw(); }
   if (b.dataset.mode) { T.mode = b.dataset.mode; return draw(); }
   if (b.dataset.set) { setValue(b.dataset.set, b.dataset.val); return draw(); }
@@ -238,7 +243,9 @@ async function loadDoc(f) {
   try { await readFile(f, T.sel); } catch (err) { if (lab) lab.textContent = err.message; return; }
   draw();
 }
-function onKey(e) { if (e.key === 'Enter' && e.target.matches('[data-drive-url],[data-drive-wkey]')) { e.preventDefault(); loadDrive(e.target.closest('[data-drive-box]').querySelector('[data-drive-url]').value, { paste: true }); } }
+function onKey(e) { if (e.key === 'Enter' && e.target.matches('[data-wkey-first]')) { e.preventDefault(); return checkKey(); }
+  onKeyDrive(e); }
+function onKeyDrive(e) { if (e.key === 'Enter' && e.target.matches('[data-drive-url],[data-drive-wkey]')) { e.preventDefault(); loadDrive(e.target.closest('[data-drive-box]').querySelector('[data-drive-url]').value, { paste: true }); } }
 function onInput(e) { if (e.target.matches('[data-q]')) { T.q = e.target.value; const pos = e.target.selectionStart; draw(); const i = $('setDlg').querySelector('[data-q]'); i.focus(); i.setSelectionRange(pos, pos); } }
 async function onChange(e) {
   const t = e.target;
@@ -380,4 +387,25 @@ async function downloadXlsx(ri) {
     const safe = name(ri).replace(/[\\/:*?"<>|]+/g, ' ').trim().slice(0, 60);
     X.writeFile(wb, `Délégataire ${safe} - ligne ${line} - coller en ${letter(sp.from)}.xlsx`);
   } catch (e) { toastSet(e.message); }
+}
+
+/* ---------- v1.19.0 : clé d'écriture saisie une fois ---------- */
+function keyScreen() {
+  return `<div class="set-head"><h2>Mise à jour des délégataires</h2><button class="close" data-close type="button" aria-label="Fermer">×</button></div>
+    <div class="set-key"><h3>Clé d’écriture</h3>
+      <p>Saisie une seule fois : elle reste en mémoire de cet onglet (jusqu’à sa fermeture) pour « Envoyer à la feuille » et l’ouverture de liens Drive. Elle n’est transmise qu’au script Google du classeur.</p>
+      <input type="password" data-wkey-first autocomplete="off" spellcheck="false" aria-label="Clé d’écriture">
+      <p class="err" data-wkey-err role="alert">${api.esc(T.keyErr || '')}</p>
+      <div class="row"><button type="button" class="ghost" data-wkey-skip>Continuer sans (consultation)</button><button type="button" class="btn" data-wkey-go>Valider</button></div></div>`;
+}
+async function checkKey() {
+  const dlg = $('setDlg'), inp = dlg.querySelector('[data-wkey-first]'), err = dlg.querySelector('[data-wkey-err]'), go = dlg.querySelector('[data-wkey-go]');
+  const k = (inp?.value || '').trim();
+  if (k.length < 16) { err.textContent = 'Clé d’écriture trop courte.'; return; }
+  go.disabled = true; err.textContent = 'Vérification…';
+  try {
+    const r = await bridge({ key: api.S.key, mode: 'checkwrite', writeKey: k }, 60000);
+    if (!r.writeOk) throw new Error('Vérification impossible : pont Apps Script à redéployer.');
+    T.writeKey = k; T.keyStep = false; T.keyErr = ''; if (T.drive) T.drive.needKey = false; draw();
+  } catch (e) { err.textContent = e.message; go.disabled = false; inp.select(); }
 }

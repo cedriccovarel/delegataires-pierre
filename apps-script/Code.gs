@@ -31,9 +31,10 @@
  *   les dossiers renvoient aussi leurs sous-dossiers ; fichier de plus de 15 Mo → identifiant pour l'aperçu Google Drive.
  * v1.7 : « Accès refusé : DriveApp » toléré — parent non partagé ignoré, élément illisible sauté, téléchargement bloqué →
  *   aperçu Google Drive, dossier illisible → vue dossier Google Drive ; le message indique l'étape et l'erreur Google.
+ * v1.8 : mode « checkwrite » — vérifie la clé d'écriture saisie une fois à l'ouverture du menu Paramètres.
  */
 const PIERRE = {
-  VERSION: '1.7',
+  VERSION: '1.8',
   DRIVE_MAX: 15 * 1024 * 1024,
   CACHE_S: 300,
   CACHE_KEY: 'pierre_data_v14',
@@ -63,6 +64,8 @@ function pierreBridgeRequest(params) {
     if (!access.ok) return { ok: false, authError: true, error: access.error };
     if (String(params.mode || '') === 'update') return pierreUpdate_(params);
     if (String(params.mode || '') === 'drive') return pierreDrive_(params);
+    // v1.8 : vérification de la clé d'écriture (saisie une fois à l'ouverture de « Paramètres »)
+    if (String(params.mode || '') === 'checkwrite') return pierreCheckWrite_(params) || { ok: true, writeOk: true };
     return pierreReadCached_();
   } catch (error) {
     return { ok: false, error: String(error && error.message ? error.message : error) };

@@ -359,3 +359,11 @@ dd small{color:var(--muted)}
 .set-files-paste input{padding:6px 8px;border:1px solid var(--line);border-radius:8px;font:inherit;font-size:13px}
 .set-files-paste .mini{margin:0;align-self:flex-start}.set-files-paste small{color:var(--muted)}
 .set.reading .set-work.pdf{grid-template-columns:minmax(0,2.2fr) minmax(360px,1fr)}
+/* v1.19.0 : clé d'écriture saisie une fois */
+.set-key{width:min(460px,calc(100% - 40px));margin:12vh auto 0;padding:20px 22px;border:1px solid var(--line);border-radius:14px}
+.set-key h3{margin:0 0 6px;color:var(--forest)}.set-key p{margin:0 0 10px;font-size:14px;color:var(--muted)}
+.set-key input{display:block;width:100%;height:40px;padding:0 10px;border:1px solid var(--line);border-radius:8px;font:inherit}
+.set-key .err{min-height:1em;margin:8px 0;color:var(--no);font-size:13px}
+.set-key .row{display:flex;justify-content:flex-end;gap:8px}.set-key .btn{margin:0}
+.set-key .ghost{padding:8px 12px;border:0;border-radius:8px;background:none;color:var(--forest);font:inherit;font-weight:600;cursor:pointer}
+.set-keystate{padding:4px 10px;border:1px solid var(--line);border-radius:999px;background:var(--bg);color:var(--forest);font:inherit;font-size:12px;font-weight:600;cursor:pointer}
