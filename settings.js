@@ -66,6 +66,8 @@ function draw() {
       <section class="set-detail">${T.sel >= 0 ? detail() : '<p class="set-empty">Choisir un délégataire dans la liste.</p>'}</section></div>
     <div class="set-foot"><span>${T.pending.size ? `<b>${T.pending.size}</b> modification${T.pending.size > 1 ? 's' : ''} en attente d’envoi${sh.canWrite ? '' : ' · écriture non activée dans le script (PIERRE_WRITE_KEY)'}` : 'Aucune modification en attente'}</span>
       ${T.pending.size ? '<button type="button" class="ghost" data-undo-all>Tout annuler</button>' : ''}<button type="button" class="btn" data-send ${T.pending.size ? '' : 'disabled'}>Envoyer à la feuille</button></div>`;
+  // v1.18.0 : onglet lecteur → dossier Drive de la ligne ouvert automatiquement (une fois par délégataire)
+  if (T.mode === 'pdf' && T.sel >= 0 && T.drive?.ri !== T.sel) { const ri = T.sel, l = rowDriveLink(ri); T.drive = { ri, stack: [] }; if (l) setTimeout(() => { if (T.sel === ri) loadDrive(l); }); }
 }
 
 function detail() {
@@ -75,9 +77,13 @@ function detail() {
   const file = `<label class="set-drop" data-drop><input type="file" data-file accept="${ACCEPT}" class="sr"><span class="set-drop-main">${d ? `<b>${esc(d.fileName)}</b> · ${what}${d.text ? '' : ' · aucun texte lisible (document scanné ?)'}` : '<b>Déposer un document ici</b> ou cliquer pour le choisir'}</span><small>PDF, Excel (.xlsx, .xls, .csv) ou texte · lu dans le navigateur, envoyé nulle part${d ? ' · déposer un autre fichier pour le remplacer' : ''}</small></label>`;
   const marges = d ? margesBlock(d) : '';
   const end = endBlock(ri);
-  const viewer = T.mode === 'pdf' ? (d?.kind === 'excel' ? excelView(d) : d?.url ? `<iframe class="set-pdf" title="Document" src="${d.url}#page=${d.page || 1}&navpanes=0&view=FitH"></iframe>` : '<p class="set-empty">Importer un document pour l’afficher ici.</p>') : '';
+  // v1.18.0 : lecteur = liste des documents du dossier Drive de la ligne (à gauche) + document choisi
+  const docView = d?.kind === 'excel' ? excelView(d) : d?.preview ? `<iframe class="set-pdf" title="Aperçu Google Drive" src="${esc(d.preview)}" allow="autoplay"></iframe>`
+    : d?.url ? `<iframe class="set-pdf" title="Document" src="${d.url}#page=${d.page || 1}&navpanes=0&view=FitH"></iframe>`
+    : `<p class="set-empty">${rowDriveLink(ri) ? 'Choisir un document dans la liste Drive, à gauche, ou déposer un fichier.' : 'Coller le lien du dossier Drive, à gauche, ou déposer un fichier.'}</p>`;
+  const viewer = T.mode === 'pdf' ? `<div class="set-viewer">${filesPane(ri)}<div class="set-doc">${docView}</div></div>` : '';
   const rows = fields().map(f => fieldRow(f, ri, row, d)).join('');
-  return `<h3>${esc(name(ri))}</h3>${tabs}${file}${driveBlock(ri, row)}
+  return `<h3>${esc(name(ri))}</h3>${tabs}${file}${T.mode === 'pdf' ? '' : driveBlock(ri, row)}
     <div class="set-work ${T.mode}">${viewer}<div class="set-fields">${marges}<table class="set-table"><thead><tr><th>Information</th><th>Valeur</th>${d ? '<th>Dans le document</th>' : ''}</tr></thead><tbody>${rows}</tbody></table>${end}</div></div>`;
 }
 
@@ -216,8 +222,12 @@ function onClick(e) {
   if (b.matches('[data-send-cancel]')) return b.closest('.set-send').remove();
   if (b.matches('[data-send-go]')) return sendGo(b.closest('.set-send'));
   if (b.dataset.drive) return loadDrive(b.dataset.drive);
-  if (b.matches('[data-drive-go]')) return loadDrive($('setDlg').querySelector('[data-drive-url]').value);
-  if (b.matches('[data-drive-close]')) { T.drive = null; return draw(); }
+  if (b.dataset.driveFile) return loadDrive(`https://drive.google.com/file/d/${b.dataset.driveFile}/view`);
+  if (b.dataset.driveFolder) return loadDrive(`https://drive.google.com/drive/folders/${b.dataset.driveFolder}`, { nav: 'sub' });
+  if (b.matches('[data-drive-up]')) { const st = T.drive, up = st?.stack?.[st.stack.length - 2]; if (up) loadDrive(`https://drive.google.com/drive/folders/${up.id}`, { nav: 'up' }); return; }
+  if (b.matches('[data-drive-other]')) { T.drive.showPaste = true; return draw(); }
+  if (b.matches('[data-drive-go]')) return loadDrive(b.closest('[data-drive-box]').querySelector('[data-drive-url]').value, { paste: true });
+  if (b.matches('[data-drive-close]')) { T.drive = { ri: T.sel, stack: [] }; return draw(); }
   if (b.matches('[data-copy-row]')) return copyRow(T.sel);
   if (b.matches('[data-xlsx]')) return downloadXlsx(T.sel);
 }
@@ -228,7 +238,7 @@ async function loadDoc(f) {
   try { await readFile(f, T.sel); } catch (err) { if (lab) lab.textContent = err.message; return; }
   draw();
 }
-function onKey(e) { if (e.key === 'Enter' && e.target.matches('[data-drive-url],[data-drive-wkey]')) { e.preventDefault(); loadDrive($('setDlg').querySelector('[data-drive-url]').value); } }
+function onKey(e) { if (e.key === 'Enter' && e.target.matches('[data-drive-url],[data-drive-wkey]')) { e.preventDefault(); loadDrive(e.target.closest('[data-drive-box]').querySelector('[data-drive-url]').value, { paste: true }); } }
 function onInput(e) { if (e.target.matches('[data-q]')) { T.q = e.target.value; const pos = e.target.selectionStart; draw(); const i = $('setDlg').querySelector('[data-q]'); i.focus(); i.setSelectionRange(pos, pos); } }
 async function onChange(e) {
   const t = e.target;
@@ -237,40 +247,85 @@ async function onChange(e) {
 }
 
 /* ---------- v1.14.0 : document depuis Google Drive ---------- */
-// Liens Drive déjà présents sur la ligne du délégataire (colonne Documents…) + champ pour coller n'importe quel lien.
+// Colonne des liens Drive : « Lien documents marges locales » (intitulé), sinon 1re colonne contenant des liens Drive.
+function driveCol() {
+  const sh = sheet(); let i = sh.headers.findIndex(h => /lien.*(doc|marge)|marges? locales?/.test(norm(h)));
+  if (i < 0) i = sh.headers.findIndex((h, c) => sh.rows.some(r => api.cellLinks(r, c).some(isDrive)));
+  return i;
+}
+function rowDriveLink(ri) {
+  const row = sheet().rows[ri], c = driveCol(), first = i => api.cellLinks(row, i).find(isDrive) || '';
+  if (c >= 0 && first(c)) return first(c);
+  for (let i = 0; i < row.length; i++) if (first(i)) return first(i);
+  return '';
+}
+const wkeyInput = () => '<input type="password" data-drive-wkey placeholder="Clé d’écriture" autocomplete="off" aria-label="Clé d’écriture">';
+// Onglet lecteur : volet gauche = dossier Drive de la ligne (sous-dossiers, documents), ou champ pour coller un lien.
+function filesPane(ri) {
+  const esc = api.esc, st = T.drive?.ri === ri ? T.drive : {}, link = rowDriveLink(ri), c = driveCol();
+  const when = f => `${f.updated ? new Date(f.updated).toLocaleDateString('fr-FR') : ''}${f.size ? ` · ${f.size > 1048576 ? (f.size / 1048576).toFixed(1).replace('.', ',') + ' Mo' : Math.max(1, Math.round(f.size / 1024)) + ' Ko'}` : ''}`;
+  let body = '';
+  if (st.busy) body = `<p class="set-files-msg">${esc(st.busy)}</p>`;
+  else if (st.files) body = `${st.stack.length > 1 ? `<button type="button" class="set-files-up" data-drive-up>‹ ${esc(st.stack[st.stack.length - 2].name)}</button>` : ''}
+    <p class="set-files-dir">${esc(st.folder)}</p>
+    <ul>${(st.folders || []).map(f => `<li><button type="button" class="dir" data-drive-folder="${esc(f.id)}">${esc(f.name)}</button></li>`).join('')}
+    ${st.files.map(f => `<li><button type="button" class="${st.active === f.id ? 'on' : ''}" data-drive-file="${esc(f.id)}" title="${esc(f.name)}">${esc(f.name)}<small>${when(f)}</small></button></li>`).join('')}</ul>
+    ${!st.files.length && !(st.folders || []).length ? '<p class="set-files-msg">Dossier vide (ni PDF, ni Excel, ni Google Sheets).</p>' : ''}`;
+  const paste = !link || st.showPaste || st.needKey
+    ? `<div class="set-files-paste" data-drive-box><label>${link ? 'Autre lien Drive' : 'Aucun lien Drive pour ce délégataire'}</label>
+        <input type="url" data-drive-url placeholder="Coller le lien du dossier Drive" aria-label="Lien Google Drive" value="${esc(st.pasteValue || '')}">
+        ${st.needKey ? wkeyInput() : ''}<button type="button" class="mini" data-drive-go>Ouvrir</button>
+        ${!link && c >= 0 ? `<small>Le lien sera écrit dans « ${esc(sheet().headers[c])} » à l’envoi à la feuille.</small>` : ''}</div>`
+    : '<button type="button" class="set-files-other" data-drive-other>Autre lien Drive…</button>';
+  return `<aside class="set-files" aria-label="Documents Google Drive"><span class="kicker">Documents Drive</span>${body}${st.msg ? `<p class="set-files-msg err">${esc(st.msg)}</p>` : ''}${paste}</aside>`;
+}
+// Onglet analyse : liens Drive de la ligne + champ pour coller un lien (liste du dossier sous le champ).
 function driveBlock(ri, row) {
   const esc = api.esc, sh = sheet(), own = [];
   sh.headers.forEach((h, i) => api.cellLinks(row, i).filter(isDrive).forEach(u => { if (!own.some(o => o.u === u)) own.push({ u, h: h || `Colonne ${i + 1}` }); }));
   const dr = T.drive && T.drive.ri === ri ? T.drive : null;
   const list = dr?.files ? `<div class="set-drive-list"><span>Dossier « ${esc(dr.folder)} » · ${dr.files.length} fichier${dr.files.length > 1 ? 's' : ''} lisible${dr.files.length > 1 ? 's' : ''}</span><button type="button" class="mini ghost" data-drive-close>Fermer</button>
-      <ul>${dr.files.map(f => `<li><button type="button" class="mini ghost" data-drive="https://drive.google.com/file/d/${esc(f.id)}/view">${esc(f.name)}</button> <small>${f.updated ? new Date(f.updated).toLocaleDateString('fr-FR') : ''}${f.size ? ` · ${Math.max(1, Math.round(f.size / 1024))} Ko` : ''}</small></li>`).join('') || '<li class="set-empty">Aucun PDF, Excel ou Google Sheets dans ce dossier.</li>'}</ul></div>` : '';
-  return `<div class="set-drive"><span class="kicker">Ou ouvrir depuis Google Drive</span>
+      <ul>${(dr.folders || []).map(f => `<li><button type="button" class="mini ghost" data-drive-folder="${esc(f.id)}">Dossier · ${esc(f.name)}</button></li>`).join('')}${dr.files.map(f => `<li><button type="button" class="mini ghost" data-drive-file="${esc(f.id)}">${esc(f.name)}</button> <small>${f.updated ? new Date(f.updated).toLocaleDateString('fr-FR') : ''}</small></li>`).join('') || '<li class="set-empty">Aucun PDF, Excel ou Google Sheets dans ce dossier.</li>'}</ul></div>` : '';
+  return `<div class="set-drive" data-drive-box><span class="kicker">Ou ouvrir depuis Google Drive</span>
     ${own.length ? `<div class="set-drive-own">${own.map((o, k) => `<button type="button" class="mini" data-drive="${esc(o.u)}" title="${esc(o.u)}">Lien Drive${own.length > 1 ? ` ${k + 1}` : ''} · ${esc(o.h)}</button>`).join('')}</div>` : ''}
-    <div class="set-drive-row"><input type="url" data-drive-url placeholder="Coller un lien Google Drive (fichier ou dossier)" aria-label="Lien Google Drive" value="${esc(dr?.url || '')}">
-      ${T.writeKey ? '' : '<input type="password" data-drive-wkey placeholder="Clé d’écriture" autocomplete="off" aria-label="Clé d’écriture">'}
+    <div class="set-drive-row"><input type="url" data-drive-url placeholder="Coller un lien Google Drive (fichier ou dossier)" aria-label="Lien Google Drive" value="${esc(dr?.pasteValue || '')}">
+      ${dr?.needKey ? wkeyInput() : ''}
       <button type="button" class="mini" data-drive-go>Ouvrir</button></div>
-    <p class="set-drive-msg" role="status">${esc(dr?.msg || '')}</p>
+    <p class="set-drive-msg" role="status">${esc(dr?.busy || dr?.msg || '')}</p>
     ${list}</div>`;
 }
-async function loadDrive(url) {
+// Lecture par le pont (v1.6) : clé de lecture pour les liens du tableur, clé d'écriture pour un autre lien.
+// o.paste : lien collé → écrit dans la colonne des liens Drive si elle est vide (envoyé avec « Envoyer à la feuille »).
+// o.nav : 'sub' (ouvrir un sous-dossier) / 'up' (dossier parent) ; sinon nouveau dossier racine.
+async function loadDrive(url, o = {}) {
   url = String(url || '').trim(); const ri = T.sel, dlg = $('setDlg');
   const wk = dlg.querySelector('[data-drive-wkey]'); if (wk && wk.value.trim()) T.writeKey = wk.value.trim();
-  const say = msg => { T.drive = { ...(T.drive?.ri === ri ? T.drive : {}), ri, url, msg }; const el = dlg.querySelector('.set-drive-msg'); if (el) el.textContent = msg; };
-  if (!isDrive(url)) return say('Lien Google Drive attendu (drive.google.com ou docs.google.com).');
-  if (T.writeKey.length < 16) { draw(); return say('Clé d’écriture nécessaire pour lire Drive (personnes chargées des mises à jour).'); }
-  say('Lecture depuis Drive…');
+  if (T.drive?.ri !== ri) T.drive = { ri, stack: [] };
+  const st = T.drive, set = k => { Object.assign(st, k); if (T.sel === ri && dlg.open) draw(); };
+  if (!isDrive(url)) return set({ msg: 'Lien Google Drive attendu (drive.google.com ou docs.google.com).', pasteValue: url });
+  const isFolder = /\/folders\//.test(url);
+  set({ busy: isFolder ? 'Lecture du dossier Drive…' : 'Ouverture du document…', msg: '' });
   try {
-    const r = await bridge({ key: api.S.key, mode: 'drive', writeKey: T.writeKey, url }, 120000);
-    if (!r.files && !r.b64 && r.kind !== 'sheet') throw new Error('Lecture Drive non disponible : pont Apps Script v1.5 à redéployer.');
-    if (r.files) { T.drive = { ri, url, folder: r.folder, files: r.files, msg: '' }; return draw(); }
+    const p = { key: api.S.key, mode: 'drive', url }; if (T.writeKey) p.writeKey = T.writeKey;
+    const r = await bridge(p, 120000);
+    if (r.needWrite) return set({ busy: '', needKey: true, showPaste: true, pasteValue: url, msg: r.error });
+    if (!r.files && !r.b64 && r.kind !== 'sheet' && !r.tooBig) throw new Error('Lecture Drive non disponible : pont Apps Script à redéployer.');
+    Object.assign(st, { needKey: false, busy: '' });
+    if (o.paste) { const c = driveCol(); if (c >= 0 && !String(sheet().rows[ri][c] ?? '').trim()) setValue(`${ri}:${c}`, url); Object.assign(st, { showPaste: false, pasteValue: '' }); }
+    if (r.files) {
+      const here = { id: r.folderId, name: r.folder }, stack = o.nav === 'sub' ? [...st.stack, here] : o.nav === 'up' ? st.stack.slice(0, -1) : [here];
+      return set({ files: r.files, folders: r.folders || [], folder: r.folder, stack });
+    }
+    if (T.doc?.url) URL.revokeObjectURL(T.doc.url);
+    if (r.tooBig) { T.doc = { ri, fileName: r.name, pages: 0, text: '', chunks: [], sentences: [], url: '', page: 1, preview: `https://drive.google.com/file/d/${r.id}/preview` }; return set({ active: r.id, msg: r.error }); }
     let file;
     if (r.kind === 'sheet') file = Object.assign(new File([''], r.name), { gsheets: r.sheets });
     else { const bin = atob(r.b64), u8 = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
       let nm = r.name; if (/pdf/i.test(r.mime) && !/\.pdf$/i.test(nm)) nm += '.pdf'; else if (/sheet|excel/i.test(r.mime) && !/\.(xlsx|xlsm|xls)$/i.test(nm)) nm += '.xlsx'; else if (/csv/i.test(r.mime) && !/\.csv$/i.test(nm)) nm += '.csv'; else if (/text\/plain/i.test(r.mime) && !/\.txt$/i.test(nm)) nm += '.txt';
       file = new File([u8], nm, { type: r.mime }); }
-    T.drive = { ri, url: '', msg: `Ouvert depuis Drive : ${r.name}` };
+    st.active = r.id;
     await loadDoc(file); if (T.doc) T.doc.driveUrl = url;
-  } catch (e) { if (e.authError) T.writeKey = ''; draw(); say(e.message); }
+  } catch (e) { if (e.authError) { T.writeKey = ''; st.needKey = true; } set({ busy: '', msg: e.message }); }
 }
 
 /* ---------- v1.14.0 : fin d'analyse → format du Sheet ---------- */

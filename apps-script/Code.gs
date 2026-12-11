@@ -27,9 +27,11 @@
  *     Google Docs → converti en PDF. Lien de dossier → liste des fichiers lisibles (100 au plus).
  *   - Le script lit Drive avec les droits de son propriétaire : la clé d'écriture limite cet accès aux personnes chargées
  *     des mises à jour. Au redéploiement, Google demande d'autoriser l'accès à Drive (à accepter une fois).
+ * v1.6 : clé de lecture suffisante pour les dossiers / fichiers déjà liés dans le tableur (et leur contenu, 4 niveaux) ;
+ *   les dossiers renvoient aussi leurs sous-dossiers ; fichier de plus de 15 Mo → identifiant pour l'aperçu Google Drive.
  */
 const PIERRE = {
-  VERSION: '1.5',
+  VERSION: '1.6',
   DRIVE_MAX: 15 * 1024 * 1024,
   CACHE_S: 300,
   CACHE_KEY: 'pierre_data_v14',
@@ -164,27 +166,53 @@ function pierreCheckWrite_(params) {
   return null;
 }
 
-// v1.5 : document Google Drive (lien de fichier ou de dossier) pour l'analyse de la page de test.
+// v1.5 : document Google Drive (lien de fichier ou de dossier) pour l'analyse et le lecteur du menu Paramètres.
+// v1.6 : clé de LECTURE suffisante pour un dossier / fichier déjà lié dans le tableur (ou contenu dans un dossier lié,
+// jusqu'à 4 niveaux) ; tout autre lien demande la clé d'écriture. Les dossiers listent aussi leurs sous-dossiers.
+function pierreDriveId_(u) {
+  u = String(u || '');
+  const m = u.match(/\/(?:d|folders)\/([A-Za-z0-9_-]{15,})/) || u.match(/[?&]id=([A-Za-z0-9_-]{15,})/) || u.match(/^([A-Za-z0-9_-]{15,})$/);
+  return m ? m[1] : '';
+}
+function pierreSheetDriveIds_() {
+  const d = pierreReadCached_(), ids = {};
+  const add = function(u) { const x = pierreDriveId_(u); if (x) ids[x] = true; };
+  (d.links || []).forEach(function(m) { if (m) Object.keys(m).forEach(function(c) { (m[c] || []).forEach(add); }); });
+  (d.rows || []).forEach(function(r) { r.forEach(function(v) { (String(v).match(/https?:\/\/[^\s<>"]+/gi) || []).forEach(add); }); });
+  return ids;
+}
+function pierreInLinked_(item, ids, depth) {
+  if (ids[item.getId()]) return true;
+  if (depth <= 0) return false;
+  const it = item.getParents();
+  while (it.hasNext()) if (pierreInLinked_(it.next(), ids, depth - 1)) return true;
+  return false;
+}
 function pierreDrive_(params) {
-  const refused = pierreCheckWrite_(params); if (refused) return refused;
-  const url = String(params.url || '').trim();
-  const m = url.match(/\/(?:d|folders)\/([A-Za-z0-9_-]{15,})/) || url.match(/[?&]id=([A-Za-z0-9_-]{15,})/) || url.match(/^([A-Za-z0-9_-]{15,})$/);
-  if (!m) return { ok: false, error: 'Lien Google Drive non reconnu (lien de fichier ou de dossier attendu).' };
-  const id = m[1];
+  const url = String(params.url || '').trim(), id = pierreDriveId_(url);
+  if (!id) return { ok: false, error: 'Lien Google Drive non reconnu (lien de fichier ou de dossier attendu).' };
+  let folder = null, file = null;
+  if (/\/folders\//.test(url)) { try { folder = DriveApp.getFolderById(id); } catch (e) {} }
+  else { try { file = DriveApp.getFileById(id); } catch (e) { try { folder = DriveApp.getFolderById(id); } catch (e2) {} } }
+  if (!folder && !file) return { ok: false, error: 'Lien introuvable ou non partagé avec le compte du script.' };
+  if (!pierreInLinked_(folder || file, pierreSheetDriveIds_(), 4)) {
+    if (!String(params.writeKey || '')) return { ok: true, needWrite: true, error: 'Lien absent du tableur : clé d’écriture nécessaire pour l’ouvrir.' };
+    const refused = pierreCheckWrite_(params); if (refused) return refused;
+  }
   const READABLE = /pdf|spreadsheet|excel|sheet|csv|text\/plain|document/i;
-  if (/\/folders\//.test(url)) {
-    let folder; try { folder = DriveApp.getFolderById(id); } catch (e) { return { ok: false, error: 'Dossier introuvable ou non partagé avec le compte du script.' }; }
-    const files = [], it = folder.getFiles();
+  if (folder) {
+    const files = [], folders = [], it = folder.getFiles(), fit = folder.getFolders();
     while (it.hasNext() && files.length < 100) { const f = it.next(), mt = f.getMimeType();
       if (READABLE.test(mt)) files.push({ id: f.getId(), name: f.getName(), mime: mt, size: f.getSize(), updated: f.getLastUpdated().toISOString() }); }
+    while (fit.hasNext() && folders.length < 50) { const f = fit.next(); folders.push({ id: f.getId(), name: f.getName() }); }
     files.sort(function(a, b) { return b.updated < a.updated ? -1 : 1; });
-    return { ok: true, folder: folder.getName(), files: files };
+    folders.sort(function(a, b) { return a.name.localeCompare(b.name, 'fr'); });
+    return { ok: true, folderId: folder.getId(), folder: folder.getName(), files: files, folders: folders };
   }
-  let file; try { file = DriveApp.getFileById(id); } catch (e) { return { ok: false, error: 'Fichier introuvable ou non partagé avec le compte du script.' }; }
   const mime = file.getMimeType(), name = file.getName();
   if (mime === MimeType.GOOGLE_SHEETS) {
     const ss = SpreadsheetApp.openById(id);
-    return { ok: true, name: name, kind: 'sheet', sheets: ss.getSheets().map(function(sh) {
+    return { ok: true, id: id, name: name, kind: 'sheet', sheets: ss.getSheets().map(function(sh) {
       const v = sh.getLastRow() ? sh.getRange(1, 1, Math.min(sh.getLastRow(), 3000), Math.max(1, Math.min(sh.getLastColumn(), 80))).getDisplayValues() : [];
       return { name: sh.getName(), rows: v };
     }) };
@@ -194,8 +222,9 @@ function pierreDrive_(params) {
   else if (READABLE.test(mime)) blob = file.getBlob();
   else return { ok: false, error: 'Format non pris en charge (' + mime + ') : PDF, Excel, CSV, texte, Google Sheets ou Google Docs.' };
   const bytes = blob.getBytes();
-  if (bytes.length > PIERRE.DRIVE_MAX) return { ok: false, error: 'Fichier trop lourd pour le pont (' + Math.round(bytes.length / 1048576) + ' Mo, 15 Mo au plus) : le télécharger puis le déposer.' };
-  return { ok: true, name: outName, mime: blob.getContentType(), b64: Utilities.base64Encode(bytes) };
+  // trop lourd pour le pont : le site affiche l'aperçu Google Drive (lecture seule, sans analyse)
+  if (bytes.length > PIERRE.DRIVE_MAX) return { ok: true, tooBig: true, id: id, name: outName, error: 'Fichier lourd (' + Math.round(bytes.length / 1048576) + ' Mo) : aperçu Google Drive, sans analyse automatique.' };
+  return { ok: true, id: id, name: outName, mime: blob.getContentType(), b64: Utilities.base64Encode(bytes) };
 }
 
 function pierreUpdate_(params) {

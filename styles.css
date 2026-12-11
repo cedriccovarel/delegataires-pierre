@@ -340,3 +340,22 @@ dd small{color:var(--muted)}
 .set.reading .set-pdf,.set.reading .set-xls{height:100%;min-height:0}
 .set.reading .set-fields{min-height:0;overflow:auto;padding-right:4px}
 .set.reading .set-xls-grid table{font-size:13px}
+/* v1.18.0 : lecteur = volet « Documents Drive » (dossier de la ligne) + document choisi */
+.set-viewer{display:grid;grid-template-columns:250px minmax(0,1fr);gap:10px;min-height:0;height:100%}
+.set-doc{min-height:0;display:flex;flex-direction:column}.set-doc>.set-empty{margin:auto;text-align:center;max-width:320px}
+.set-doc .set-pdf,.set-doc .set-xls{flex:1;height:auto}
+.set-files{min-height:0;overflow:auto;padding:10px;border:1px solid var(--line);border-radius:10px;background:var(--bg);font-size:13px}
+.set-files .kicker{display:block;font-size:12px;font-weight:600;color:var(--muted);margin-bottom:6px}
+.set-files-dir{margin:4px 0 6px;font-weight:600;color:var(--forest);word-break:break-word}
+.set-files ul{list-style:none;margin:0 0 8px;padding:0}
+.set-files li button{display:block;width:100%;text-align:left;padding:6px 8px;border:0;border-radius:7px;background:none;font:inherit;font-size:13px;color:var(--ink);cursor:pointer;word-break:break-word}
+.set-files li button:hover{background:#fff}.set-files li button.on{background:var(--forest);color:#fff}
+.set-files li button small{display:block;font-size:11px;color:var(--muted)}.set-files li button.on small{color:#d9e8df}
+.set-files li button.dir::before{content:'';display:inline-block;width:14px;height:10px;margin-right:6px;border-radius:2px;background:#c9a227;vertical-align:-1px}
+.set-files-up,.set-files-other{padding:4px 6px;border:0;background:none;color:var(--forest);font:inherit;font-size:13px;font-weight:600;cursor:pointer}
+.set-files-msg{margin:6px 0;color:var(--muted)}.set-files-msg.err{color:var(--no)}
+.set-files-paste{display:flex;flex-direction:column;gap:6px;margin-top:6px}
+.set-files-paste label{font-weight:600;color:var(--forest)}
+.set-files-paste input{padding:6px 8px;border:1px solid var(--line);border-radius:8px;font:inherit;font-size:13px}
+.set-files-paste .mini{margin:0;align-self:flex-start}.set-files-paste small{color:var(--muted)}
+.set.reading .set-work.pdf{grid-template-columns:minmax(0,2.2fr) minmax(360px,1fr)}

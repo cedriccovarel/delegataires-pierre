@@ -318,5 +318,5 @@ q.addEventListener('blur', () => setTimeout(() => showSugg([]), 150));
 // refreshView réaffiche la fiche ouverte avec les valeurs modifiées (le site est mis à jour avant l'envoi à la feuille).
 export const pierreApi = { S, esc, shownColumn, cellLinks, YES, NO, EXEC_URL, refreshView: () => { if (S.view && (!$('side').hidden || !$('pop').hidden)) openSide(render(...S.view)); } };
 // v1.16.0 : menu Paramètres sur la page principale (carte « Délégataires à la pierre » seulement, comme les filtres).
-import('./settings.js?v=1.17.0').then(m => { m.initSettings(pierreApi); const b = $('setBtn'); if (b) b.hidden = VIEWNAME !== 'carte'; }).catch(err => console.warn(err));
+import('./settings.js?v=1.18.0').then(m => { m.initSettings(pierreApi); const b = $('setBtn'); if (b) b.hidden = VIEWNAME !== 'carte'; }).catch(err => console.warn(err));
 if (['127.0.0.1', 'localhost'].includes(location.hostname)) window.__pierre = { S, render, openSide, analyze, map, baseLayer, go, loadSheet, national, bailleurs };
