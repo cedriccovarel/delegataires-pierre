@@ -29,9 +29,11 @@
  *     des mises à jour. Au redéploiement, Google demande d'autoriser l'accès à Drive (à accepter une fois).
  * v1.6 : clé de lecture suffisante pour les dossiers / fichiers déjà liés dans le tableur (et leur contenu, 4 niveaux) ;
  *   les dossiers renvoient aussi leurs sous-dossiers ; fichier de plus de 15 Mo → identifiant pour l'aperçu Google Drive.
+ * v1.7 : « Accès refusé : DriveApp » toléré — parent non partagé ignoré, élément illisible sauté, téléchargement bloqué →
+ *   aperçu Google Drive, dossier illisible → vue dossier Google Drive ; le message indique l'étape et l'erreur Google.
  */
 const PIERRE = {
-  VERSION: '1.6',
+  VERSION: '1.7',
   DRIVE_MAX: 15 * 1024 * 1024,
   CACHE_S: 300,
   CACHE_KEY: 'pierre_data_v14',
@@ -181,47 +183,57 @@ function pierreSheetDriveIds_() {
   (d.rows || []).forEach(function(r) { r.forEach(function(v) { (String(v).match(/https?:\/\/[^\s<>"]+/gi) || []).forEach(add); }); });
   return ids;
 }
+// v1.7 : un dossier parent non partagé avec le compte du script (« Accès refusé : DriveApp ») est ignoré.
 function pierreInLinked_(item, ids, depth) {
-  if (ids[item.getId()]) return true;
+  try { if (ids[item.getId()]) return true; } catch (e) { return false; }
   if (depth <= 0) return false;
-  const it = item.getParents();
-  while (it.hasNext()) if (pierreInLinked_(it.next(), ids, depth - 1)) return true;
+  try { const it = item.getParents(); while (it.hasNext()) if (pierreInLinked_(it.next(), ids, depth - 1)) return true; } catch (e) {}
   return false;
 }
+function pierreErr_(e) { return String(e && e.message ? e.message : e).replace(/^Exception:\s*/, '').slice(0, 160); }
 function pierreDrive_(params) {
   const url = String(params.url || '').trim(), id = pierreDriveId_(url);
   if (!id) return { ok: false, error: 'Lien Google Drive non reconnu (lien de fichier ou de dossier attendu).' };
   let folder = null, file = null;
   if (/\/folders\//.test(url)) { try { folder = DriveApp.getFolderById(id); } catch (e) {} }
   else { try { file = DriveApp.getFileById(id); } catch (e) { try { folder = DriveApp.getFolderById(id); } catch (e2) {} } }
-  if (!folder && !file) return { ok: false, error: 'Lien introuvable ou non partagé avec le compte du script.' };
+  if (!folder && !file) return { ok: false, error: 'Lien introuvable ou non partagé avec le compte du script (' + Session.getEffectiveUser().getEmail().replace(/^[^@]*/, '…') + ').' };
   if (!pierreInLinked_(folder || file, pierreSheetDriveIds_(), 4)) {
     if (!String(params.writeKey || '')) return { ok: true, needWrite: true, error: 'Lien absent du tableur : clé d’écriture nécessaire pour l’ouvrir.' };
     const refused = pierreCheckWrite_(params); if (refused) return refused;
   }
   const READABLE = /pdf|spreadsheet|excel|sheet|csv|text\/plain|document/i;
   if (folder) {
-    const files = [], folders = [], it = folder.getFiles(), fit = folder.getFolders();
-    while (it.hasNext() && files.length < 100) { const f = it.next(), mt = f.getMimeType();
-      if (READABLE.test(mt)) files.push({ id: f.getId(), name: f.getName(), mime: mt, size: f.getSize(), updated: f.getLastUpdated().toISOString() }); }
-    while (fit.hasNext() && folders.length < 50) { const f = fit.next(); folders.push({ id: f.getId(), name: f.getName() }); }
+    // v1.7 : liste tolérante — un élément illisible est sauté ; dossier entier illisible → vue dossier Google Drive sur le site.
+    const files = [], folders = []; let name = '', skipped = 0;
+    try { name = folder.getName(); } catch (e) {}
+    try {
+      const it = folder.getFiles();
+      while (it.hasNext() && files.length < 100) { try { const f = it.next(), mt = f.getMimeType();
+        if (READABLE.test(mt)) files.push({ id: f.getId(), name: f.getName(), mime: mt, size: f.getSize(), updated: f.getLastUpdated().toISOString() }); } catch (e) { skipped++; } }
+      const fit = folder.getFolders();
+      while (fit.hasNext() && folders.length < 50) { try { const f = fit.next(); folders.push({ id: f.getId(), name: f.getName() }); } catch (e) { skipped++; } }
+    } catch (e) {
+      if (!files.length && !folders.length) return { ok: true, embed: true, folderId: id, folder: name || 'Dossier Drive', error: 'Contenu du dossier non lisible par le script (' + pierreErr_(e) + ') : affichage par Google Drive.' };
+    }
     files.sort(function(a, b) { return b.updated < a.updated ? -1 : 1; });
     folders.sort(function(a, b) { return a.name.localeCompare(b.name, 'fr'); });
-    return { ok: true, folderId: folder.getId(), folder: folder.getName(), files: files, folders: folders };
+    return { ok: true, folderId: id, folder: name || 'Dossier Drive', files: files, folders: folders, skipped: skipped };
   }
-  const mime = file.getMimeType(), name = file.getName();
+  let mime = '', name = '';
+  try { mime = file.getMimeType(); name = file.getName(); } catch (e) { return { ok: true, tooBig: true, id: id, name: 'Document Drive', error: 'Document non lisible par le script (' + pierreErr_(e) + ') : aperçu Google Drive, sans analyse.' }; }
   if (mime === MimeType.GOOGLE_SHEETS) {
-    const ss = SpreadsheetApp.openById(id);
+    let ss; try { ss = SpreadsheetApp.openById(id); } catch (e) { return { ok: true, tooBig: true, id: id, name: name, error: 'Google Sheets non lisible par le script (' + pierreErr_(e) + ') : aperçu Google Drive, sans analyse.' }; }
     return { ok: true, id: id, name: name, kind: 'sheet', sheets: ss.getSheets().map(function(sh) {
       const v = sh.getLastRow() ? sh.getRange(1, 1, Math.min(sh.getLastRow(), 3000), Math.max(1, Math.min(sh.getLastColumn(), 80))).getDisplayValues() : [];
       return { name: sh.getName(), rows: v };
     }) };
   }
-  let blob, outName = name;
-  if (mime === MimeType.GOOGLE_DOCS) { blob = file.getAs(MimeType.PDF); outName = name + '.pdf'; }
-  else if (READABLE.test(mime)) blob = file.getBlob();
-  else return { ok: false, error: 'Format non pris en charge (' + mime + ') : PDF, Excel, CSV, texte, Google Sheets ou Google Docs.' };
-  const bytes = blob.getBytes();
+  let blob, outName = name, bytes;
+  if (!READABLE.test(mime)) return { ok: false, error: 'Format non pris en charge (' + mime + ') : PDF, Excel, CSV, texte, Google Sheets ou Google Docs.' };
+  // v1.7 : téléchargement bloqué (partage « lecteurs ne peuvent pas télécharger ») → aperçu Google Drive dans le site.
+  try { if (mime === MimeType.GOOGLE_DOCS) { blob = file.getAs(MimeType.PDF); outName = name + '.pdf'; } else blob = file.getBlob(); bytes = blob.getBytes(); }
+  catch (e) { return { ok: true, tooBig: true, id: id, name: name, error: 'Téléchargement refusé par Google Drive (' + pierreErr_(e) + ') : aperçu Google Drive, sans analyse.' }; }
   // trop lourd pour le pont : le site affiche l'aperçu Google Drive (lecture seule, sans analyse)
   if (bytes.length > PIERRE.DRIVE_MAX) return { ok: true, tooBig: true, id: id, name: outName, error: 'Fichier lourd (' + Math.round(bytes.length / 1048576) + ' Mo) : aperçu Google Drive, sans analyse automatique.' };
   return { ok: true, id: id, name: outName, mime: blob.getContentType(), b64: Utilities.base64Encode(bytes) };

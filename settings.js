@@ -270,7 +270,7 @@ function filesPane(ri) {
     <p class="set-files-dir">${esc(st.folder)}</p>
     <ul>${(st.folders || []).map(f => `<li><button type="button" class="dir" data-drive-folder="${esc(f.id)}">${esc(f.name)}</button></li>`).join('')}
     ${st.files.map(f => `<li><button type="button" class="${st.active === f.id ? 'on' : ''}" data-drive-file="${esc(f.id)}" title="${esc(f.name)}">${esc(f.name)}<small>${when(f)}</small></button></li>`).join('')}</ul>
-    ${!st.files.length && !(st.folders || []).length ? '<p class="set-files-msg">Dossier vide (ni PDF, ni Excel, ni Google Sheets).</p>' : ''}`;
+    ${st.embed ? '<p class="set-files-msg">Liste affichée par Google Drive au centre (un clic ouvre le document dans un nouvel onglet).</p>' : !st.files.length && !(st.folders || []).length ? '<p class="set-files-msg">Dossier vide (ni PDF, ni Excel, ni Google Sheets).</p>' : ''}`;
   const paste = !link || st.showPaste || st.needKey
     ? `<div class="set-files-paste" data-drive-box><label>${link ? 'Autre lien Drive' : 'Aucun lien Drive pour ce délégataire'}</label>
         <input type="url" data-drive-url placeholder="Coller le lien du dossier Drive" aria-label="Lien Google Drive" value="${esc(st.pasteValue || '')}">
@@ -309,12 +309,15 @@ async function loadDrive(url, o = {}) {
     const p = { key: api.S.key, mode: 'drive', url }; if (T.writeKey) p.writeKey = T.writeKey;
     const r = await bridge(p, 120000);
     if (r.needWrite) return set({ busy: '', needKey: true, showPaste: true, pasteValue: url, msg: r.error });
+    if (r.embed) { if (T.doc?.ri === ri && T.doc.url) URL.revokeObjectURL(T.doc.url);
+      T.doc = { ri, fileName: r.folder, pages: 0, text: '', chunks: [], sentences: [], url: '', page: 1, preview: `https://drive.google.com/embeddedfolderview?id=${r.folderId}#list` };
+      return set({ busy: '', files: [], folders: [], folder: r.folder, stack: [{ id: r.folderId, name: r.folder }], msg: r.error, needKey: false, embed: true }); }
     if (!r.files && !r.b64 && r.kind !== 'sheet' && !r.tooBig) throw new Error('Lecture Drive non disponible : pont Apps Script à redéployer.');
     Object.assign(st, { needKey: false, busy: '' });
     if (o.paste) { const c = driveCol(); if (c >= 0 && !String(sheet().rows[ri][c] ?? '').trim()) setValue(`${ri}:${c}`, url); Object.assign(st, { showPaste: false, pasteValue: '' }); }
     if (r.files) {
       const here = { id: r.folderId, name: r.folder }, stack = o.nav === 'sub' ? [...st.stack, here] : o.nav === 'up' ? st.stack.slice(0, -1) : [here];
-      return set({ files: r.files, folders: r.folders || [], folder: r.folder, stack });
+      return set({ embed: false, files: r.files, folders: r.folders || [], folder: r.folder, stack, msg: r.skipped ? `${r.skipped} élément${r.skipped > 1 ? 's' : ''} non lisible${r.skipped > 1 ? 's' : ''} par le script (droits Drive).` : '' });
     }
     if (T.doc?.url) URL.revokeObjectURL(T.doc.url);
     if (r.tooBig) { T.doc = { ri, fileName: r.name, pages: 0, text: '', chunks: [], sentences: [], url: '', page: 1, preview: `https://drive.google.com/file/d/${r.id}/preview` }; return set({ active: r.id, msg: r.error }); }
