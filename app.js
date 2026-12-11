@@ -101,7 +101,7 @@ else setDataState('Source Google Sheet non configurée', 'warn');
 /* ---------- v1.9.0 : écran d'accueil (tuiles Délégataires à la pierre / Bailleurs), adresse #carte / #bailleurs ---------- */
 let VIEWNAME = 'accueil';
 const national = createNational(map, esc);
-const filtres = createFilters(map, esc, (h, i) => shownColumn(h, i));
+const filtres = createFilters(map, esc, (h, i) => filterColumn(h, i));
 // Filtres et National colorent les mêmes territoires : un seul des deux à la fois.
 function setFiltres(v) { S.filtres = v; $('fltToggle').setAttribute('aria-pressed', String(v)); if (!v) return filtres.hide();
   if (S.national) { S.national = false; $('natToggle').setAttribute('aria-pressed', 'false'); national.hide(); }
@@ -120,6 +120,7 @@ function go(view, push = true) {
   if (comm && S.national) { S.national = false; $('natToggle').setAttribute('aria-pressed', 'false'); national.hide(); }
   // v1.11.0 : filtres par colonne — carte « Délégataires à la pierre » uniquement.
   $('fltToggle').hidden = VIEWNAME !== 'carte'; if (VIEWNAME !== 'carte' && S.filtres) setFiltres(false);
+  if ($('setBtn')) { $('setBtn').hidden = VIEWNAME !== 'carte'; if (VIEWNAME !== 'carte' && $('setDlg')?.open) $('setDlg').close(); }
   $('home').hidden = VIEWNAME !== 'accueil'; $('bview').hidden = VIEWNAME !== 'bailleurs';
   if (VIEWNAME !== 'bailleurs') bailleurs.hide();
   if (VIEWNAME === 'carte' || comm) map.invalidateSize();
@@ -192,6 +193,9 @@ const HIDDEN_NAMES = /criticit|type\s+de\s+d[ée]l[ée]gation|ann[ée]e.*convent
 const NEVER_SHOWN = [/\bnf\s*\+?\s*valoris/, /\bbd\s*\+?\s*valoris/, /demarche\s+batiment\s+durable/, /performance\s+globale/, /bee\s*\+?\s*(en\s+)?reno.*manquant/];
 const neverShown = h => { const n = String(h || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim(); return NEVER_SHOWN.some(re => re.test(n)); };
 const shownColumn = (h, i) => i > 0 && !HIDDEN_NAMES.test(String(h || '')) && !neverShown(h);
+// v1.15.0 : Performance globale et BEE + en réno manquant restent hors de la fiche mais figurent dans les filtres couleur.
+const FILTER_EXTRA = [/performance\s+globale/, /bee\s*\+?\s*(en\s+)?reno.*manquant/];
+const filterColumn = (h, i) => shownColumn(h, i) || (i > 0 && FILTER_EXTRA.some(re => re.test(String(h || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim())));
 // v1.5.0 : liens vers des documents (Salesforce, Google Drive…) — adresses fournies par le pont (v1.1) ou écrites en clair.
 // Ouverts dans un nouvel onglet ; l'accès dépend des droits Salesforce / Drive de chaque utilisateur.
 const linkLabel = u => { try { const h = new URL(u).hostname; return /salesforce|force\.com/i.test(h) ? 'Salesforce' : /drive\.google|docs\.google/i.test(h) ? 'Google Drive' : h.replace(/^www\./, ''); } catch { return 'Lien'; } };
@@ -313,5 +317,6 @@ q.addEventListener('blur', () => setTimeout(() => showSugg([]), 150));
 // v1.8.0 : page de test (/test/) — menu Paramètres (mise à jour des délégataires), chargé seulement là.
 // refreshView réaffiche la fiche ouverte avec les valeurs modifiées (le site est mis à jour avant l'envoi à la feuille).
 export const pierreApi = { S, esc, shownColumn, cellLinks, YES, NO, EXEC_URL, refreshView: () => { if (S.view && (!$('side').hidden || !$('pop').hidden)) openSide(render(...S.view)); } };
-if (window.PIERRE_TEST) import('./settings.js?v=1.8.1').then(m => m.initSettings(pierreApi)).catch(err => console.warn(err));
+// v1.16.0 : menu Paramètres sur la page principale (carte « Délégataires à la pierre » seulement, comme les filtres).
+import('./settings.js?v=1.17.0').then(m => { m.initSettings(pierreApi); const b = $('setBtn'); if (b) b.hidden = VIEWNAME !== 'carte'; }).catch(err => console.warn(err));
 if (['127.0.0.1', 'localhost'].includes(location.hostname)) window.__pierre = { S, render, openSide, analyze, map, baseLayer, go, loadSheet, national, bailleurs };

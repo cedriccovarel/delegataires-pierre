@@ -22,9 +22,15 @@
  *   - Résultat gardé 5 min en mémoire (CacheService), vidé à chaque modification envoyée depuis le site.
  *     Une modification faite directement dans la feuille apparaît donc au plus tard 5 min après.
  *   - Temps de chaque étape renvoyé dans « timing » (affiché dans la console du navigateur).
+ * v1.5 : lecture d'un document Google Drive pour la page de test (mode « drive »), clé d'ÉCRITURE obligatoire.
+ *   - Lien de fichier : PDF, Excel, CSV, texte → contenu renvoyé (15 Mo au plus) ; Google Sheets → valeurs des onglets ;
+ *     Google Docs → converti en PDF. Lien de dossier → liste des fichiers lisibles (100 au plus).
+ *   - Le script lit Drive avec les droits de son propriétaire : la clé d'écriture limite cet accès aux personnes chargées
+ *     des mises à jour. Au redéploiement, Google demande d'autoriser l'accès à Drive (à accepter une fois).
  */
 const PIERRE = {
-  VERSION: '1.4',
+  VERSION: '1.5',
+  DRIVE_MAX: 15 * 1024 * 1024,
   CACHE_S: 300,
   CACHE_KEY: 'pierre_data_v14',
   LINK_COLS: 'PIERRE_LINK_COLUMNS',
@@ -52,6 +58,7 @@ function pierreBridgeRequest(params) {
     const access = pierreCheckAccess_(params || {});
     if (!access.ok) return { ok: false, authError: true, error: access.error };
     if (String(params.mode || '') === 'update') return pierreUpdate_(params);
+    if (String(params.mode || '') === 'drive') return pierreDrive_(params);
     return pierreReadCached_();
   } catch (error) {
     return { ok: false, error: String(error && error.message ? error.message : error) };
@@ -147,12 +154,52 @@ function pierreReadBailleurs_() {
 // v1.2 : mise à jour depuis la page de test (menu Paramètres). Clé d'écriture distincte obligatoire.
 // Chaque modification vérifie l'intitulé de colonne et l'ancienne valeur (sinon « conflit », rien n'est écrit pour cette cellule),
 // puis est journalisée dans l'onglet JOURNAL_SITE (date, ligne, délégataire, colonne, ancienne → nouvelle valeur, source).
-function pierreUpdate_(params) {
+// Contrôle de la clé d'écriture (mise à jour de la feuille, lecture Drive). Renvoie null si la clé est bonne.
+function pierreCheckWrite_(params) {
   const wk = pierreProp_(PIERRE.WRITE_KEY);
   if (!wk || wk.length < PIERRE.MIN_KEY_LENGTH) return { ok: false, error: 'Écriture non activée : propriété PIERRE_WRITE_KEY absente dans Apps Script.' };
   const cache = CacheService.getScriptCache(), fails = Number(cache.get('pierre_wfails') || 0);
   if (fails >= 10) return { ok: false, authError: true, error: 'Trop de tentatives avec une clé d’écriture invalide : nouvel essai possible dans quelques minutes.' };
   if (!pierreSafeEqual_(params.writeKey, wk)) { cache.put('pierre_wfails', String(fails + 1), 600); return { ok: false, authError: true, error: 'Clé d’écriture absente ou invalide.' }; }
+  return null;
+}
+
+// v1.5 : document Google Drive (lien de fichier ou de dossier) pour l'analyse de la page de test.
+function pierreDrive_(params) {
+  const refused = pierreCheckWrite_(params); if (refused) return refused;
+  const url = String(params.url || '').trim();
+  const m = url.match(/\/(?:d|folders)\/([A-Za-z0-9_-]{15,})/) || url.match(/[?&]id=([A-Za-z0-9_-]{15,})/) || url.match(/^([A-Za-z0-9_-]{15,})$/);
+  if (!m) return { ok: false, error: 'Lien Google Drive non reconnu (lien de fichier ou de dossier attendu).' };
+  const id = m[1];
+  const READABLE = /pdf|spreadsheet|excel|sheet|csv|text\/plain|document/i;
+  if (/\/folders\//.test(url)) {
+    let folder; try { folder = DriveApp.getFolderById(id); } catch (e) { return { ok: false, error: 'Dossier introuvable ou non partagé avec le compte du script.' }; }
+    const files = [], it = folder.getFiles();
+    while (it.hasNext() && files.length < 100) { const f = it.next(), mt = f.getMimeType();
+      if (READABLE.test(mt)) files.push({ id: f.getId(), name: f.getName(), mime: mt, size: f.getSize(), updated: f.getLastUpdated().toISOString() }); }
+    files.sort(function(a, b) { return b.updated < a.updated ? -1 : 1; });
+    return { ok: true, folder: folder.getName(), files: files };
+  }
+  let file; try { file = DriveApp.getFileById(id); } catch (e) { return { ok: false, error: 'Fichier introuvable ou non partagé avec le compte du script.' }; }
+  const mime = file.getMimeType(), name = file.getName();
+  if (mime === MimeType.GOOGLE_SHEETS) {
+    const ss = SpreadsheetApp.openById(id);
+    return { ok: true, name: name, kind: 'sheet', sheets: ss.getSheets().map(function(sh) {
+      const v = sh.getLastRow() ? sh.getRange(1, 1, Math.min(sh.getLastRow(), 3000), Math.max(1, Math.min(sh.getLastColumn(), 80))).getDisplayValues() : [];
+      return { name: sh.getName(), rows: v };
+    }) };
+  }
+  let blob, outName = name;
+  if (mime === MimeType.GOOGLE_DOCS) { blob = file.getAs(MimeType.PDF); outName = name + '.pdf'; }
+  else if (READABLE.test(mime)) blob = file.getBlob();
+  else return { ok: false, error: 'Format non pris en charge (' + mime + ') : PDF, Excel, CSV, texte, Google Sheets ou Google Docs.' };
+  const bytes = blob.getBytes();
+  if (bytes.length > PIERRE.DRIVE_MAX) return { ok: false, error: 'Fichier trop lourd pour le pont (' + Math.round(bytes.length / 1048576) + ' Mo, 15 Mo au plus) : le télécharger puis le déposer.' };
+  return { ok: true, name: outName, mime: blob.getContentType(), b64: Utilities.base64Encode(bytes) };
+}
+
+function pierreUpdate_(params) {
+  const refused = pierreCheckWrite_(params); if (refused) return refused;
   const changes = Array.isArray(params.changes) ? params.changes.slice(0, 500) : [];
   if (!changes.length) return { ok: false, error: 'Aucune modification à enregistrer.' };
   const lock = LockService.getScriptLock(); lock.waitLock(20000);

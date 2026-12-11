@@ -1,10 +1,13 @@
-// v1.8.0 — page de test (/test/) : menu « Paramètres » de mise à jour des délégataires.
+// v1.8.0 — menu « Paramètres » (page de test /test/ jusqu'en v1.15, page principale depuis v1.16.0) de mise à jour des délégataires.
 // 1. Liste des délégataires (feuille Google, déjà lue par le pont).
 // 2. Pour un délégataire : importer un document (PDF ou texte) → analyse : marges, dates et présence des informations
 //    recherchées, proposées avec l'extrait et la page — rien n'est appliqué sans clic ; ou lecteur PDF + saisie manuelle.
 // 3. Chaque bascule Oui / Non (ou champ texte) met à jour le site tout de suite (fiche ouverte réaffichée).
 // 4. « Envoyer à la feuille » : écriture par le pont avec la clé d'écriture (distincte de la clé de lecture), contrôle
 //    de l'ancienne valeur côté serveur (conflit si la feuille a changé), journal dans l'onglet JOURNAL_SITE.
+// v1.14.0 : document ouvert directement depuis Google Drive (lien de fichier ou de dossier, ou liens Drive de la ligne),
+//    lu par le pont (pont v1.5, clé d'écriture) ; fin d'analyse : « Copier pour le Sheet » (ligne au format du Sheet,
+//    à coller tel quel) et « Télécharger Excel » (même format + onglet des modifications).
 import { bridgeRequest } from './bridge.js?v=1.8.0';
 
 const PDFJS = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/';
@@ -16,19 +19,20 @@ const STOP = new Set('de des du la le les un une et ou a au aux en dans sur par 
 const norm = s => String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[’']/g, ' ');
 const NEG = /\b(ne|n)\b[^.;]{0,40}\b(pas|aucun|aucune|jamais|plus)\b|\baucune?\b|\bsans\b|\bnon (exige|requis|obligatoire|retenu|applicable)|\bexclue?s?\b|\bpas de\b/;
 
-let api, T = { sel: -1, pending: new Map(), doc: null, mode: 'auto', writeKey: '' };
+let api, T = { sel: -1, pending: new Map(), orig: new Map(), doc: null, mode: 'auto', writeKey: '', drive: null };
+const isDrive = u => /^https:\/\/(drive|docs)\.google\.com\//i.test(String(u));
 
 export function initSettings(a) {
   api = a;
   const btn = document.createElement('button');
   btn.type = 'button'; btn.className = 'data view-toggle set-btn'; btn.id = 'setBtn'; btn.textContent = 'Paramètres';
-  btn.title = 'Mise à jour des informations des délégataires (page de test)';
+  btn.title = 'Mise à jour des informations des délégataires';
   document.querySelector('.bar').appendChild(btn);
   const dlg = document.createElement('dialog');
   dlg.id = 'setDlg'; dlg.className = 'set'; dlg.setAttribute('aria-label', 'Paramètres : mise à jour des délégataires');
   document.body.appendChild(dlg);
   btn.onclick = () => { draw(); dlg.showModal(); };
-  dlg.addEventListener('click', onClick); dlg.addEventListener('input', onInput); dlg.addEventListener('change', onChange);
+  dlg.addEventListener('click', onClick); dlg.addEventListener('input', onInput); dlg.addEventListener('change', onChange); dlg.addEventListener('keydown', onKey);
   // zone de dépôt : glisser un fichier sur la zone (ou n'importe où dans la fenêtre quand un délégataire est choisi)
   dlg.addEventListener('dragover', e => { if (T.sel < 0 || ![...(e.dataTransfer?.types || [])].includes('Files')) return; e.preventDefault(); dlg.querySelector('[data-drop]')?.classList.add('over'); });
   dlg.addEventListener('dragleave', e => { if (!dlg.contains(e.relatedTarget)) dlg.querySelector('[data-drop]')?.classList.remove('over'); });
@@ -50,10 +54,12 @@ function fields() {
 /* ---------- Affichage ---------- */
 function draw() {
   const dlg = $('setDlg'), sh = sheet(), esc = api.esc;
+  // v1.17.0 : mode lecteur = fenêtre pleine largeur, liste masquée, lecteur agrandi à côté des champs
+  dlg.classList.toggle('reading', !!sh && T.sel >= 0 && T.mode === 'pdf');
   if (!sh) { dlg.innerHTML = `<div class="set-head"><h2>Paramètres</h2><button class="close" data-close type="button" aria-label="Fermer">×</button></div><p class="set-empty">Saisie de la clé d’accès nécessaire pour charger la liste des délégataires.</p>`; return; }
   const q = norm(T.q || ''), list = sh.rows.map((r, ri) => ({ ri, n: name(ri) })).filter(x => x.n && (!q || norm(x.n).includes(q)));
   const pendingOf = ri => [...T.pending.values()].filter(p => p.ri === ri).length;
-  dlg.innerHTML = `<div class="set-head"><h2>Mise à jour des délégataires <small>page de test</small></h2><button class="close" data-close type="button" aria-label="Fermer">×</button></div>
+  dlg.innerHTML = `<div class="set-head"><h2>Mise à jour des délégataires</h2><button class="close" data-close type="button" aria-label="Fermer">×</button></div>
     <div class="set-main"><nav class="set-list"><input type="search" data-q placeholder="Rechercher un délégataire" value="${esc(T.q || '')}" aria-label="Rechercher un délégataire">
       <ul>${list.map(x => `<li><button type="button" data-pick="${x.ri}" class="${x.ri === T.sel ? 'on' : ''}">${esc(x.n)}${pendingOf(x.ri) ? ` <span class="badge">${pendingOf(x.ri)}</span>` : ''}</button></li>`).join('')}</ul>
       <p class="set-count">${list.length} délégataire${list.length > 1 ? 's' : ''}</p></nav>
@@ -68,10 +74,11 @@ function detail() {
   const what = d ? (d.kind === 'excel' ? `${d.sheets.length} feuille${d.sheets.length > 1 ? 's' : ''}` : `${d.pages} page${d.pages > 1 ? 's' : ''}`) : '';
   const file = `<label class="set-drop" data-drop><input type="file" data-file accept="${ACCEPT}" class="sr"><span class="set-drop-main">${d ? `<b>${esc(d.fileName)}</b> · ${what}${d.text ? '' : ' · aucun texte lisible (document scanné ?)'}` : '<b>Déposer un document ici</b> ou cliquer pour le choisir'}</span><small>PDF, Excel (.xlsx, .xls, .csv) ou texte · lu dans le navigateur, envoyé nulle part${d ? ' · déposer un autre fichier pour le remplacer' : ''}</small></label>`;
   const marges = d ? margesBlock(d) : '';
-  const viewer = T.mode === 'pdf' ? (d?.kind === 'excel' ? excelView(d) : d?.url ? `<iframe class="set-pdf" title="Document" src="${d.url}#page=${d.page || 1}"></iframe>` : '<p class="set-empty">Importer un document pour l’afficher ici.</p>') : '';
+  const end = endBlock(ri);
+  const viewer = T.mode === 'pdf' ? (d?.kind === 'excel' ? excelView(d) : d?.url ? `<iframe class="set-pdf" title="Document" src="${d.url}#page=${d.page || 1}&navpanes=0&view=FitH"></iframe>` : '<p class="set-empty">Importer un document pour l’afficher ici.</p>') : '';
   const rows = fields().map(f => fieldRow(f, ri, row, d)).join('');
-  return `<h3>${esc(name(ri))}</h3>${tabs}${file}
-    <div class="set-work ${T.mode}">${viewer}<div class="set-fields">${marges}<table class="set-table"><thead><tr><th>Information</th><th>Valeur</th>${d ? '<th>Dans le document</th>' : ''}</tr></thead><tbody>${rows}</tbody></table></div></div>`;
+  return `<h3>${esc(name(ri))}</h3>${tabs}${file}${driveBlock(ri, row)}
+    <div class="set-work ${T.mode}">${viewer}<div class="set-fields">${marges}<table class="set-table"><thead><tr><th>Information</th><th>Valeur</th>${d ? '<th>Dans le document</th>' : ''}</tr></thead><tbody>${rows}</tbody></table>${end}</div></div>`;
 }
 
 function fieldRow(f, ri, row, d) {
@@ -105,18 +112,15 @@ function excelView(d) {
 async function readFile(file, ri) {
   if (T.doc?.url) URL.revokeObjectURL(T.doc.url);
   const d = { ri, fileName: file.name, pages: 1, text: '', chunks: [], url: '', page: 1 };
-  if (/\.txt$/i.test(file.name) || file.type === 'text/plain') { d.text = await file.text(); d.chunks = [{ page: 1, text: d.text }]; }
+  if (file.gsheets) fromSheets(d, file.gsheets); // Google Sheets lu par le pont (valeurs des onglets)
+  else if (/\.txt$/i.test(file.name) || file.type === 'text/plain') { d.text = await file.text(); d.chunks = [{ page: 1, text: d.text }]; }
   else if (/\.(xlsx|xlsm|xls|csv)$/i.test(file.name)) {
     // Excel : une « page » par feuille ; chaque ligne devient une phrase (cellules séparées par « · »), et « intitulé : valeur »
     // quand la 1re ligne porte des intitulés — ainsi l'analyse trouve les informations et les marges comme dans un PDF.
     const X = await loadScript(SHEETJS, 'XLSX'), wb = X.read(await file.arrayBuffer(), { type: 'array', cellDates: false });
-    d.kind = 'excel'; d.sheets = [];
-    wb.SheetNames.forEach((nm, k) => { const m = X.utils.sheet_to_json(wb.Sheets[nm], { header: 1, raw: false, defval: '' }).map(r => r.map(c => String(c ?? '').trim()));
-      const rows = m.filter(r => r.some(Boolean)); d.sheets.push({ name: nm, rows: rows.slice(0, 400) });
-      const head = rows[0] || [], lines = rows.map((r, ri) => ri && head.some(Boolean) ? r.map((c, ci) => c ? (head[ci] ? `${head[ci]} : ${c}` : c) : '').filter(Boolean).join(' · ') : r.filter(Boolean).join(' · '));
-      d.chunks.push({ page: k + 1, text: lines.map(l => l + '.').join('\n') }); });
-    d.pages = d.sheets.length; d.text = d.chunks.map(c => c.text).join('\n');
+    fromSheets(d, wb.SheetNames.map(nm => ({ name: nm, rows: X.utils.sheet_to_json(wb.Sheets[nm], { header: 1, raw: false, defval: '' }) })));
   }
+
   else {
     d.url = URL.createObjectURL(file);
     const lib = await loadPdfJs(), pdf = await lib.getDocument({ data: await file.arrayBuffer() }).promise; d.pages = pdf.numPages;
@@ -126,6 +130,14 @@ async function readFile(file, ri) {
   }
   d.sentences = d.chunks.flatMap(c => c.text.split(/(?<=[.;!?])\s+(?=[A-ZÀ-Ý0-9«])|\n+/).map(s => s.trim()).filter(s => s.length > 3).map(s => ({ page: c.page, s, n: norm(s) })));
   T.doc = d;
+}
+function fromSheets(d, list) {
+  d.kind = 'excel'; d.sheets = [];
+  list.forEach(({ name: nm, rows: raw }, k) => { const rows = (raw || []).map(r => r.map(c => String(c ?? '').trim())).filter(r => r.some(Boolean));
+    d.sheets.push({ name: nm, rows: rows.slice(0, 400) });
+    const head = rows[0] || [], lines = rows.map((r, ri) => ri && head.some(Boolean) ? r.map((c, ci) => c ? (head[ci] ? `${head[ci]} : ${c}` : c) : '').filter(Boolean).join(' · ') : r.filter(Boolean).join(' · '));
+    d.chunks.push({ page: k + 1, text: lines.map(l => l + '.').join('\n') }); });
+  d.pages = d.sheets.length; d.text = d.chunks.map(c => c.text).join('\n');
 }
 const keywords = h => [...new Set(norm(h).split(/[^a-z0-9+,]+/).filter(w => w.length >= 3 && !STOP.has(w)))];
 const stem = w => w.length > 6 ? w.slice(0, 6) : w;
@@ -154,6 +166,7 @@ function margesBlock(d) {
 function setValue(key, val) {
   const [ri, ci] = key.split(':').map(Number), row = sheet().rows[ri], cur = String(row[ci] ?? '');
   const p = T.pending.get(key), old = p ? p.old : cur;
+  if (!T.orig.has(key)) T.orig.set(key, cur);
   row[ci] = val;
   if (String(val).trim() === String(old).trim()) T.pending.delete(key); else T.pending.set(key, { ri, ci, old, value: val });
   api.refreshView();
@@ -174,15 +187,18 @@ async function sendGo(box) {
   if (T.writeKey.length < 16) { err.textContent = 'Clé d’écriture trop courte.'; return; }
   go.disabled = true; err.textContent = 'Envoi en cours…';
   try {
-    // tests locaux : faux pont (127.0.0.1 / localhost seulement)
-    const req = ['127.0.0.1', 'localhost'].includes(location.hostname) && window.__pierreSendMock ? window.__pierreSendMock : bridgeRequest;
-    const r = await req(api.EXEC_URL, { key: api.S.key, mode: 'update', writeKey: T.writeKey, source: `Site délégataires (test)${T.doc ? ` · ${T.doc.fileName}` : ''}`,
+    const r = await bridge({ key: api.S.key, mode: 'update', writeKey: T.writeKey, source: `Site délégataires${T.doc ? ` · ${T.doc.fileName}` : ''}`,
       changes: list.map(([, p]) => ({ row: sh.rowNumbers[p.ri], col: p.ci, header: sh.headers[p.ci], old: p.old, value: p.value })) }, 60000);
     const failed = [];
     (r.results || []).forEach((res, i) => { const [key, p] = list[i]; if (res.ok) T.pending.delete(key); else failed.push(`${name(p.ri)} · ${sh.headers[p.ci]} : ${res.error}${res.conflict ? ` (valeur actuelle : « ${res.current} »)` : ''}`); });
     if (failed.length) { err.innerHTML = `${r.written} écrite${r.written > 1 ? 's' : ''}, ${failed.length} refusée${failed.length > 1 ? 's' : ''} :<br>${failed.map(api.esc).join('<br>')}`; go.disabled = false; draw(); $('setDlg').appendChild(box); return; }
     box.remove(); draw(); toastSet(`${r.written} modification${r.written > 1 ? 's' : ''} enregistrée${r.written > 1 ? 's' : ''} dans la feuille.`);
   } catch (e) { if (e.authError) T.writeKey = ''; err.textContent = e.message; go.disabled = false; }
+}
+// tests locaux : faux pont (127.0.0.1 / localhost seulement)
+function bridge(params, timeout = 60000) {
+  const req = ['127.0.0.1', 'localhost'].includes(location.hostname) && window.__pierreSendMock ? window.__pierreSendMock : bridgeRequest;
+  return req(api.EXEC_URL, params, timeout);
 }
 function toastSet(msg) { const t = document.createElement('p'); t.className = 'set-toast'; t.textContent = msg; $('setDlg').appendChild(t); setTimeout(() => t.remove(), 4000); }
 
@@ -199,17 +215,111 @@ function onClick(e) {
   if (b.matches('[data-send]')) return send();
   if (b.matches('[data-send-cancel]')) return b.closest('.set-send').remove();
   if (b.matches('[data-send-go]')) return sendGo(b.closest('.set-send'));
+  if (b.dataset.drive) return loadDrive(b.dataset.drive);
+  if (b.matches('[data-drive-go]')) return loadDrive($('setDlg').querySelector('[data-drive-url]').value);
+  if (b.matches('[data-drive-close]')) { T.drive = null; return draw(); }
+  if (b.matches('[data-copy-row]')) return copyRow(T.sel);
+  if (b.matches('[data-xlsx]')) return downloadXlsx(T.sel);
 }
 async function loadDoc(f) {
   const lab = $('setDlg').querySelector('[data-drop] .set-drop-main');
-  if (!/\.(pdf|xlsx|xlsm|xls|csv|txt)$/i.test(f.name)) { if (lab) lab.textContent = `Format non pris en charge : ${f.name} (PDF, Excel ou texte).`; return; }
+  if (!f.gsheets && !/\.(pdf|xlsx|xlsm|xls|csv|txt)$/i.test(f.name)) { if (lab) lab.textContent = `Format non pris en charge : ${f.name} (PDF, Excel ou texte).`; return; }
   if (lab) lab.textContent = 'Lecture du document…';
   try { await readFile(f, T.sel); } catch (err) { if (lab) lab.textContent = err.message; return; }
   draw();
 }
+function onKey(e) { if (e.key === 'Enter' && e.target.matches('[data-drive-url],[data-drive-wkey]')) { e.preventDefault(); loadDrive($('setDlg').querySelector('[data-drive-url]').value); } }
 function onInput(e) { if (e.target.matches('[data-q]')) { T.q = e.target.value; const pos = e.target.selectionStart; draw(); const i = $('setDlg').querySelector('[data-q]'); i.focus(); i.setSelectionRange(pos, pos); } }
 async function onChange(e) {
   const t = e.target;
   if (t.matches('[data-text]')) { setValue(t.dataset.text, t.value.trim()); return draw(); }
   if (t.matches('[data-file]') && t.files[0]) loadDoc(t.files[0]);
+}
+
+/* ---------- v1.14.0 : document depuis Google Drive ---------- */
+// Liens Drive déjà présents sur la ligne du délégataire (colonne Documents…) + champ pour coller n'importe quel lien.
+function driveBlock(ri, row) {
+  const esc = api.esc, sh = sheet(), own = [];
+  sh.headers.forEach((h, i) => api.cellLinks(row, i).filter(isDrive).forEach(u => { if (!own.some(o => o.u === u)) own.push({ u, h: h || `Colonne ${i + 1}` }); }));
+  const dr = T.drive && T.drive.ri === ri ? T.drive : null;
+  const list = dr?.files ? `<div class="set-drive-list"><span>Dossier « ${esc(dr.folder)} » · ${dr.files.length} fichier${dr.files.length > 1 ? 's' : ''} lisible${dr.files.length > 1 ? 's' : ''}</span><button type="button" class="mini ghost" data-drive-close>Fermer</button>
+      <ul>${dr.files.map(f => `<li><button type="button" class="mini ghost" data-drive="https://drive.google.com/file/d/${esc(f.id)}/view">${esc(f.name)}</button> <small>${f.updated ? new Date(f.updated).toLocaleDateString('fr-FR') : ''}${f.size ? ` · ${Math.max(1, Math.round(f.size / 1024))} Ko` : ''}</small></li>`).join('') || '<li class="set-empty">Aucun PDF, Excel ou Google Sheets dans ce dossier.</li>'}</ul></div>` : '';
+  return `<div class="set-drive"><span class="kicker">Ou ouvrir depuis Google Drive</span>
+    ${own.length ? `<div class="set-drive-own">${own.map((o, k) => `<button type="button" class="mini" data-drive="${esc(o.u)}" title="${esc(o.u)}">Lien Drive${own.length > 1 ? ` ${k + 1}` : ''} · ${esc(o.h)}</button>`).join('')}</div>` : ''}
+    <div class="set-drive-row"><input type="url" data-drive-url placeholder="Coller un lien Google Drive (fichier ou dossier)" aria-label="Lien Google Drive" value="${esc(dr?.url || '')}">
+      ${T.writeKey ? '' : '<input type="password" data-drive-wkey placeholder="Clé d’écriture" autocomplete="off" aria-label="Clé d’écriture">'}
+      <button type="button" class="mini" data-drive-go>Ouvrir</button></div>
+    <p class="set-drive-msg" role="status">${esc(dr?.msg || '')}</p>
+    ${list}</div>`;
+}
+async function loadDrive(url) {
+  url = String(url || '').trim(); const ri = T.sel, dlg = $('setDlg');
+  const wk = dlg.querySelector('[data-drive-wkey]'); if (wk && wk.value.trim()) T.writeKey = wk.value.trim();
+  const say = msg => { T.drive = { ...(T.drive?.ri === ri ? T.drive : {}), ri, url, msg }; const el = dlg.querySelector('.set-drive-msg'); if (el) el.textContent = msg; };
+  if (!isDrive(url)) return say('Lien Google Drive attendu (drive.google.com ou docs.google.com).');
+  if (T.writeKey.length < 16) { draw(); return say('Clé d’écriture nécessaire pour lire Drive (personnes chargées des mises à jour).'); }
+  say('Lecture depuis Drive…');
+  try {
+    const r = await bridge({ key: api.S.key, mode: 'drive', writeKey: T.writeKey, url }, 120000);
+    if (!r.files && !r.b64 && r.kind !== 'sheet') throw new Error('Lecture Drive non disponible : pont Apps Script v1.5 à redéployer.');
+    if (r.files) { T.drive = { ri, url, folder: r.folder, files: r.files, msg: '' }; return draw(); }
+    let file;
+    if (r.kind === 'sheet') file = Object.assign(new File([''], r.name), { gsheets: r.sheets });
+    else { const bin = atob(r.b64), u8 = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+      let nm = r.name; if (/pdf/i.test(r.mime) && !/\.pdf$/i.test(nm)) nm += '.pdf'; else if (/sheet|excel/i.test(r.mime) && !/\.(xlsx|xlsm|xls)$/i.test(nm)) nm += '.xlsx'; else if (/csv/i.test(r.mime) && !/\.csv$/i.test(nm)) nm += '.csv'; else if (/text\/plain/i.test(r.mime) && !/\.txt$/i.test(nm)) nm += '.txt';
+      file = new File([u8], nm, { type: r.mime }); }
+    T.drive = { ri, url: '', msg: `Ouvert depuis Drive : ${r.name}` };
+    await loadDoc(file); if (T.doc) T.doc.driveUrl = url;
+  } catch (e) { if (e.authError) T.writeKey = ''; draw(); say(e.message); }
+}
+
+/* ---------- v1.14.0 : fin d'analyse → format du Sheet ---------- */
+// Ligne exportée entière, colonne A jusqu'à la dernière colonne du Sheet, dans le même ordre (colonnes masquées sur le site
+// comprises). Une cellule à lien unique est copiée avec son lien (collage HTML, lien Excel) ; une cellule à plusieurs liens
+// ne garde que son texte : signalé avant de coller.
+const letter = c => { let s = ''; c += 1; while (c > 0) { const m = (c - 1) % 26; s = String.fromCharCode(65 + m) + s; c = Math.floor((c - 1) / 26); } return s; };
+function pasteSpan(ri) {
+  const sh = sheet(), row = sh.rows[ri], n = Math.max(sh.headers.length, row.length), multi = [];
+  for (let i = 0; i < n; i++) if (api.cellLinks(row, i).length > 1) multi.push(i);
+  return { from: 0, to: n - 1, overLinks: multi };
+}
+function changesOf(ri) {
+  const row = sheet().rows[ri];
+  return [...T.orig].map(([k, old]) => { const [r, c] = k.split(':').map(Number); return { r, c, old, value: String(row[c] ?? '') }; })
+    .filter(x => x.r === ri && x.old.trim() !== x.value.trim());
+}
+function endBlock(ri) {
+  const esc = api.esc, sh = sheet(), sp = pasteSpan(ri), n = changesOf(ri).length, line = sh.rowNumbers?.[ri];
+  return `<div class="set-end"><span class="kicker">Fin d’analyse</span>
+    <p>${n ? `<b>${n}</b> valeur${n > 1 ? 's' : ''} modifiée${n > 1 ? 's' : ''} pour ce délégataire. ` : ''}Ligne au format du Sheet, à coller ${line ? `en <b>ligne ${line}</b>, ` : ''}<b>colonne ${letter(sp.from)}</b> (colonnes ${letter(sp.from)} à ${letter(sp.to)}).${sp.overLinks.length ? ` Attention : colonne ${sp.overLinks.map(letter).join(', ')} à plusieurs liens, seul le texte serait collé (la sauter ou la remettre ensuite).` : ''}</p>
+    <div class="row"><button type="button" class="mini" data-copy-row>Copier pour le Sheet</button><button type="button" class="mini ghost" data-xlsx>Télécharger Excel</button><small>ou « Envoyer à la feuille » en bas pour écrire directement</small></div></div>`;
+}
+function rowCells(ri) {
+  const sp = pasteSpan(ri), row = sheet().rows[ri], idx = Array.from({ length: sp.to - sp.from + 1 }, (_, k) => sp.from + k);
+  return { sp, head: idx.map(i => sheet().headers[i] ?? ''), cells: idx.map(i => String(row[i] ?? '')),
+    links: idx.map(i => { const l = api.cellLinks(row, i); return l.length === 1 ? l[0] : ''; }) };
+}
+async function copyRow(ri) {
+  const { cells, links } = rowCells(ri), esc = api.esc;
+  const tsv = cells.map(v => /[\t\n"]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v).join('\t');
+  const html = `<table><tr>${cells.map((v, k) => `<td>${links[k] ? `<a href="${esc(links[k])}">${esc(v || links[k])}</a>` : esc(v).replace(/\n/g, '<br>')}</td>`).join('')}</tr></table>`;
+  try {
+    if (window.ClipboardItem) await navigator.clipboard.write([new ClipboardItem({ 'text/plain': new Blob([tsv], { type: 'text/plain' }), 'text/html': new Blob([html], { type: 'text/html' }) })]);
+    else await navigator.clipboard.writeText(tsv);
+    toastSet('Ligne copiée : la coller dans le Sheet sur la cellule indiquée.');
+  } catch { toastSet('Copie refusée par le navigateur : utiliser « Télécharger Excel ».'); }
+}
+async function downloadXlsx(ri) {
+  try {
+    const X = await loadScript(SHEETJS, 'XLSX'), sh = sheet(), { sp, head, cells, links } = rowCells(ri), line = sh.rowNumbers?.[ri] || '';
+    const wb = X.utils.book_new(), ws = X.utils.aoa_to_sheet([head, cells]);
+    links.forEach((u, k) => { if (!u) return; const a = X.utils.encode_cell({ r: 1, c: k }); ws[a] = ws[a] || { t: 's', v: u }; ws[a].l = { Target: u }; });
+    X.utils.book_append_sheet(wb, ws, 'Pour le Sheet');
+    const ch = changesOf(ri);
+    X.utils.book_append_sheet(wb, X.utils.aoa_to_sheet([['Ligne du Sheet', 'Colonne', 'Intitulé', 'Avant', 'Après'],
+      ...ch.map(x => [line, letter(x.c), sh.headers[x.c], x.old, x.value]),
+      [], [`Coller la 2e ligne de l’onglet « Pour le Sheet » en ligne ${line}, colonne ${letter(sp.from)}.`], [T.doc?.ri === ri ? `Document analysé : ${T.doc.fileName}${T.doc.driveUrl ? ` (${T.doc.driveUrl})` : ''}` : '']]), 'Modifications');
+    const safe = name(ri).replace(/[\\/:*?"<>|]+/g, ' ').trim().slice(0, 60);
+    X.writeFile(wb, `Délégataire ${safe} - ligne ${line} - coller en ${letter(sp.from)}.xlsx`);
+  } catch (e) { toastSet(e.message); }
 }

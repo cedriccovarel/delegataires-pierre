@@ -163,7 +163,7 @@ dd small{color:var(--muted)}
 /* v1.8.0 — page de test : menu Paramètres (mise à jour des délégataires) */
 .test-banner{position:fixed;z-index:1003;left:50%;bottom:10px;transform:translateX(-50%);padding:4px 12px;border-radius:999px;background:#8a5a00;color:#fff;font-size:12px;font-weight:600;pointer-events:none}
 .set-btn{background:var(--lime)!important;color:var(--forest)!important}
-.set{width:min(1400px,calc(100% - 24px));height:calc(100% - 24px);max-height:none;border:0;border-radius:16px;padding:0;box-shadow:0 20px 60px rgba(6,40,30,.3);flex-direction:column}
+.set{width:calc(100% - 16px);max-width:none;height:calc(100% - 16px);max-height:none;border:0;border-radius:16px;padding:0;box-shadow:0 20px 60px rgba(6,40,30,.3);flex-direction:column}
 .set[open]{display:flex}
 .set::backdrop{background:rgba(23,62,49,.35)}
 .set-head{display:flex;align-items:center;gap:12px;padding:14px 20px;border-bottom:1px solid var(--line);position:relative}
@@ -315,3 +315,28 @@ dd small{color:var(--muted)}
 .kprog-bar i{display:block;height:100%;width:0;background:var(--forest);border-radius:4px;transition:width .2s linear}
 .kprog small{font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}.kprog.done .kprog-bar i{background:var(--forest2)}
 @media (prefers-reduced-motion:reduce){.kprog-bar i{transition:none}}
+/* v1.14.0 : Google Drive + fin d'analyse (page de test) */
+.set-drive{margin:0 0 12px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;font-size:13px}
+.set-drive .kicker,.set-end .kicker{display:block;font-size:12px;font-weight:600;color:var(--muted);margin-bottom:6px}
+.set-drive-own{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:6px}
+.set-drive-row{display:flex;gap:6px}
+.set-drive-row input{flex:1;min-width:0;padding:6px 8px;border:1px solid var(--line);border-radius:8px;font:inherit}
+.set-drive-row input[type=password]{flex:0 0 150px}
+.set-drive-msg{margin:6px 0 0;color:var(--muted)}.set-drive-msg:empty{display:none}
+.set-drive-list{margin-top:8px}.set-drive-list>span{font-weight:600;margin-right:8px}
+.set-drive-list ul{margin:6px 0 0;padding-left:0;list-style:none;max-height:180px;overflow:auto}
+.set-drive-list li{margin:2px 0}
+.set-end{margin:14px 0 0;padding:10px 12px;border-radius:10px;background:#f1f6ee;font-size:13px}
+.set-end p{margin:0 0 8px}.set-end .row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.set-end small{color:var(--muted)}
+/* v1.17.0 : lecteur agrandi — fenêtre pleine largeur ; en mode « Lecteur du document » la liste est masquée,
+   le lecteur occupe toute la hauteur disponible (environ 2/3 de la largeur) et les champs défilent à côté. */
+.set.reading .set-main{grid-template-columns:1fr}
+.set.reading .set-list{display:none}
+.set.reading .set-detail{display:flex;flex-direction:column;overflow:hidden;padding:10px 14px}
+.set.reading .set-drive{display:none}
+.set.reading .set-drop{flex-direction:row;gap:12px;padding:6px 12px;margin-bottom:8px}
+.set.reading .set-drop small{display:none}
+.set.reading .set-work.pdf{flex:1;min-height:0;grid-template-columns:minmax(0,1.8fr) minmax(380px,1fr);gap:14px}
+.set.reading .set-pdf,.set.reading .set-xls{height:100%;min-height:0}
+.set.reading .set-fields{min-height:0;overflow:auto;padding-right:4px}
+.set.reading .set-xls-grid table{font-size:13px}
