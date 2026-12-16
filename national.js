@@ -70,7 +70,7 @@ export function createNational(map, esc) {
   const apply = () => { for (const s of shapes) { const on = !off.has(s.cls || 'vide'); if (on && !group.hasLayer(s.layer)) group.addLayer(s.layer); else if (!on && group.hasLayer(s.layer)) group.removeLayer(s.layer); } };
   const item = (k, l, sw) => `<label class="nat-item"><input type="checkbox" data-cls="${k}" ${off.has(k) ? '' : 'checked'}>${sw}${esc(l)}</label>`;
   legend.onAdd = () => { const d = L.DomUtil.create('div', 'nat-legend');
-    d.innerHTML = `<b>National</b>${NATIONAL_COLORS.map(([k, l, c]) => item(k, l, `<i style="background:${c}"></i>`)).join('')}${item('vide', 'Autre valeur ou vide', '<i class="empty"></i>')}<small class="nat-note"></small>`;
+    d.innerHTML = `<b>Certifications</b>${NATIONAL_COLORS.map(([k, l, c]) => item(k, l, `<i style="background:${c}"></i>`)).join('')}${item('vide', 'Autre valeur ou vide', '<i class="empty"></i>')}<small class="nat-note"></small>`;
     L.DomEvent.disableClickPropagation(d); L.DomEvent.disableScrollPropagation(d);
     d.addEventListener('change', e => { const k = e.target?.dataset?.cls; if (!k) return; e.target.checked ? off.delete(k) : off.add(k); save(); apply(); });
     return d; };

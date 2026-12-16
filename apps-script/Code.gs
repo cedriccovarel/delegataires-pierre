@@ -32,9 +32,11 @@
  * v1.7 : « Accès refusé : DriveApp » toléré — parent non partagé ignoré, élément illisible sauté, téléchargement bloqué →
  *   aperçu Google Drive, dossier illisible → vue dossier Google Drive ; le message indique l'étape et l'erreur Google.
  * v1.8 : mode « checkwrite » — vérifie la clé d'écriture saisie une fois à l'ouverture du menu Paramètres.
+ * v1.9 : chaque cellule écrite séparément (un refus n'arrête plus les autres) ; refus par une règle de validation
+ *   des données expliqué (colonne, cellule, valeurs acceptées) ; messages Google sans entités HTML (&#39;).
  */
 const PIERRE = {
-  VERSION: '1.8',
+  VERSION: '1.9',
   DRIVE_MAX: 15 * 1024 * 1024,
   CACHE_S: 300,
   CACHE_KEY: 'pierre_data_v14',
@@ -193,7 +195,16 @@ function pierreInLinked_(item, ids, depth) {
   try { const it = item.getParents(); while (it.hasNext()) if (pierreInLinked_(it.next(), ids, depth - 1)) return true; } catch (e) {}
   return false;
 }
-function pierreErr_(e) { return String(e && e.message ? e.message : e).replace(/^Exception:\s*/, '').slice(0, 160); }
+function pierreUnescape_(t) { return String(t).replace(/&#39;|&#x27;/g, "'").replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&'); }
+// v1.9 : refus du Sheet (règle de validation des données) expliqué avec la colonne et la cellule.
+function pierreWriteErr_(e, cell, header) {
+  const raw = pierreUnescape_(String(e && e.message ? e.message : e).replace(/^Exception:\s*/, '')), a1 = cell.getA1Notation(), letter = a1.replace(/\d+$/, '');
+  let allowed = '';
+  try { const rule = cell.getDataValidation(); if (rule && rule.getCriteriaType() === SpreadsheetApp.DataValidationCriteria.VALUE_IN_LIST) allowed = (rule.getCriteriaValues()[0] || []).join(', '); } catch (e2) {}
+  if (allowed || /validation/i.test(raw)) return 'La colonne « ' + header + ' » (' + letter + ') a une règle de validation des données dans le Sheet' + (allowed ? ' (valeurs acceptées : ' + allowed + ')' : '') + ' : la cellule ' + a1 + ' refuse cette valeur. Retirez la règle sur la colonne ' + letter + ' (Données → Validation des données) puis renvoyez.';
+  return 'Écriture refusée par le Sheet en ' + a1 + ' : ' + raw.slice(0, 200);
+}
+function pierreErr_(e) { return pierreUnescape_(e && e.message ? e.message : e).replace(/^Exception:\s*/, '').slice(0, 160); }
 function pierreDrive_(params) {
   const url = String(params.url || '').trim(), id = pierreDriveId_(url);
   if (!id) return { ok: false, error: 'Lien Google Drive non reconnu (lien de fichier ou de dossier attendu).' };
@@ -264,7 +275,8 @@ function pierreUpdate_(params) {
       const cur = String(values[row - 1][col]);
       if (cur.trim() !== oldV.trim()) return { row: row, col: col, ok: false, conflict: true, current: cur, error: 'Valeur modifiée dans la feuille depuis la lecture.' };
       const v = /^[=+@]/.test(newV) ? "'" + newV : newV; // jamais de formule
-      sheet.getRange(row, col + 1).setValue(v);
+      const cell = sheet.getRange(row, col + 1);
+      try { cell.setValue(v); } catch (e) { return { row: row, col: col, ok: false, error: pierreWriteErr_(e, cell, header) }; }
       journal.appendRow([now, row, String(values[row - 1][0]), header, cur, newV, source]);
       return { row: row, col: col, ok: true };
     });

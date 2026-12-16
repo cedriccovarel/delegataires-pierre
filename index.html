@@ -4,12 +4,12 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex,nofollow">
-<title>Délégataires à la pierre</title>
+<title>Collectivités instructrices des aides à la pierre</title>
 <link rel="icon" href="assets/prestaterre_logo_green.png">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&display=swap">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
-<link rel="stylesheet" href="styles.css?v=1.19.0">
+<link rel="stylesheet" href="styles.css?v=1.20.0">
 </head>
 <body>
 <div id="map" aria-label="Carte de France : clic droit (ou appui long) sur un point pour l'analyser"></div>
@@ -23,16 +23,17 @@
   </form>
   <span class="data" id="dataState" role="status"></span>
   <button class="data nat-toggle" id="fltToggle" type="button" aria-pressed="false" hidden title="Cocher une mention du tableur pour voir les territoires qui ont « Oui »">Filtres</button>
-  <button class="data nat-toggle" id="natToggle" type="button" aria-pressed="false" title="Colorer les territoires selon « Certification demandée » et « BEE intégré dans les marges »">National</button>
+  <button class="data nat-toggle" id="natToggle" type="button" aria-pressed="false" title="Colorer les territoires selon « Certification demandée » et « BEE intégré dans les marges »">Certifications</button>
   <button class="data view-toggle" id="viewToggle" type="button" title="Afficher la fiche dans le panneau de droite ou dans une grande fenêtre">Fiche : panneau</button>
+  <a class="data res-link" id="resLink" href="https://drive.google.com/drive/folders/11c_ZCYdpuz4i3A72hm-WQ7V0TxCvhqIa" target="_blank" rel="noopener" title="Ressources : dossier Google Drive (accès selon les droits de chacun)">Ressources</a>
 </header>
 
-<aside class="side" id="side" aria-label="Délégataire des aides à la pierre" hidden>
+<aside class="side" id="side" aria-label="Collectivité instructrice des aides à la pierre" hidden>
   <button class="close" id="closeSide" type="button" aria-label="Fermer">×</button>
   <div id="sideBody"></div>
 </aside>
 
-<section class="pop" id="pop" role="dialog" aria-label="Délégataire des aides à la pierre" hidden>
+<section class="pop" id="pop" role="dialog" aria-label="Collectivité instructrice des aides à la pierre" hidden>
   <button class="close" id="closePop" type="button" aria-label="Fermer">×</button>
   <div id="popBody"></div>
 </section>
@@ -43,7 +44,7 @@
     <h1>Choisir une carte</h1>
     <p class="home-state" id="homeState" role="status"></p>
     <div class="tiles">
-      <button type="button" class="tile" data-go="carte"><span class="tile-ic tile-ic-map" aria-hidden="true"></span><b>Délégataires à la pierre</b></button>
+      <button type="button" class="tile" data-go="carte"><span class="tile-ic tile-ic-map" aria-hidden="true"></span><b>Collectivités instructrices des aides à la pierre</b></button>
       <button type="button" class="tile" data-go="bailleurs"><span class="tile-ic tile-ic-b" aria-hidden="true"></span><b>Bailleurs</b></button>
       <button type="button" class="tile" data-go="commerciaux"><span class="tile-ic tile-ic-c" aria-hidden="true"></span><b>Commerciaux</b></button>
     </div>
@@ -77,6 +78,6 @@
 </dialog>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
-<script type="module" src="app.js?v=1.19.0"></script>
+<script type="module" src="app.js?v=1.20.0"></script>
 </body>
 </html>

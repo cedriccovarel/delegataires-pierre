@@ -197,11 +197,11 @@ async function sendGo(box) {
   try {
     const r = await bridge({ key: api.S.key, mode: 'update', writeKey: T.writeKey, source: `Site délégataires${T.doc ? ` · ${T.doc.fileName}` : ''}`,
       changes: list.map(([, p]) => ({ row: sh.rowNumbers[p.ri], col: p.ci, header: sh.headers[p.ci], old: p.old, value: p.value })) }, 60000);
-    const failed = [];
-    (r.results || []).forEach((res, i) => { const [key, p] = list[i]; if (res.ok) T.pending.delete(key); else failed.push(`${name(p.ri)} · ${sh.headers[p.ci]} : ${res.error}${res.conflict ? ` (valeur actuelle : « ${res.current} »)` : ''}`); });
+    const failed = [], unesc = t => String(t ?? '').replace(/&#39;|&#x27;/g, "'").replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
+    (r.results || []).forEach((res, i) => { const [key, p] = list[i]; if (res.ok) T.pending.delete(key); else failed.push(`${name(p.ri)} · ${sh.headers[p.ci]} : ${unesc(res.error)}${res.conflict ? ` (valeur actuelle : « ${res.current} »)` : ''}`); });
     if (failed.length) { err.innerHTML = `${r.written} écrite${r.written > 1 ? 's' : ''}, ${failed.length} refusée${failed.length > 1 ? 's' : ''} :<br>${failed.map(api.esc).join('<br>')}`; go.disabled = false; draw(); $('setDlg').appendChild(box); return; }
     box.remove(); draw(); toastSet(`${r.written} modification${r.written > 1 ? 's' : ''} enregistrée${r.written > 1 ? 's' : ''} dans la feuille.`);
-  } catch (e) { if (e.authError && T.writeKey) { T.writeKey = ''; box.remove(); draw(); send(); $('setDlg').querySelector('.set-send [data-send-err]').textContent = e.message; return; } err.textContent = e.message; go.disabled = false; }
+  } catch (e) { if (e.authError && T.writeKey) { T.writeKey = ''; box.remove(); draw(); send(); $('setDlg').querySelector('.set-send [data-send-err]').textContent = e.message; return; } err.textContent = String(e.message).replace(/&#39;|&#x27;/g, "'").replace(/&quot;/g, '"').replace(/&amp;/g, '&'); go.disabled = false; }
 }
 // tests locaux : faux pont (127.0.0.1 / localhost seulement)
 function bridge(params, timeout = 60000) {

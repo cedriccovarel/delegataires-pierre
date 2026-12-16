@@ -2,7 +2,7 @@ import { EXEC_URL } from './config.js?v=1.1.0';
 import { requestSheet } from './bridge.js?v=1.13.0';
 import { findDelegataire, profilesAt, isIdf } from './match.js?v=1.2.0';
 import { loadAnru, anruAt } from './anru.js?v=1.4.0';
-import { createNational } from './national.js?v=1.13.0';
+import { createNational } from './national.js?v=1.20.0';
 import { createFilters } from './filters.js?v=1.13.0';
 import { initBailleurs } from './bailleurs.js?v=1.9.0';
 
@@ -74,7 +74,7 @@ function progress() {
 }
 
 async function loadSheet() {
-  S.loading = true; setDataState('Chargement des délégataires…'); $('keyOk').disabled = true;
+  S.loading = true; setDataState('Chargement des collectivités…'); $('keyOk').disabled = true;
   const prog = progress();
   try {
     const t0 = performance.now(), r = await requestSheet(EXEC_URL, S.key, 60000, st => { if (st === 'pret') prog.stage('Lecture du tableur…'); });
@@ -84,18 +84,18 @@ async function loadSheet() {
     // v1.9.0 : onglet BAILLEURS (pont v1.3) ; un pont plus ancien ne le transmet pas.
     S.bailleurs = r.bailleurs || { ok: false, error: 'Onglet BAILLEURS non transmis : pont Apps Script v1.3 à déployer.' };
     window.dispatchEvent(new CustomEvent('pierre:sheet'));
-    prog.end(true); setDataState(`${S.sheet.rows.length} délégataires chargés`, 'ok'); setTimeout(() => { if ($('keyDlg').open) $('keyDlg').close(); $('keyProg').hidden = true; }, 450);
+    prog.end(true); setDataState(`${S.sheet.rows.length} collectivités chargées`, 'ok'); setTimeout(() => { if ($('keyDlg').open) $('keyDlg').close(); $('keyProg').hidden = true; }, 450);
     if (S.last) analyze(...S.last);
     if (S.national) national.show(S.sheet).catch(err => setDataState(err.message, 'warn'));
     if (S.filtres) filtres.show(S.sheet).catch(err => setDataState(err.message, 'warn'));
     if (VIEWNAME === 'bailleurs') bailleurs.show();
   } catch (err) {
-    prog.end(false); S.key = ''; setDataState('Délégataires non chargés', 'warn'); askKey(err.message);
+    prog.end(false); S.key = ''; setDataState('Collectivités non chargées', 'warn'); askKey(err.message);
   } finally { S.loading = false; $('keyOk').disabled = false; homeState(); }
 }
 $('keyForm').addEventListener('submit', e => { e.preventDefault(); S.key = $('keyInput').value.trim(); $('keyInput').value = ''; loadSheet(); });
 $('keyLater').onclick = () => { $('keyDlg').close(); homeState(); };
-if (EXEC_URL) { setDataState('Délégataires non chargés', 'warn'); askKey(); }
+if (EXEC_URL) { setDataState('Collectivités non chargées', 'warn'); askKey(); }
 else setDataState('Source Google Sheet non configurée', 'warn');
 
 /* ---------- v1.9.0 : écran d'accueil (tuiles Délégataires à la pierre / Bailleurs), adresse #carte / #bailleurs ---------- */
@@ -110,7 +110,7 @@ function setFiltres(v) { S.filtres = v; $('fltToggle').setAttribute('aria-presse
 const bailleurs = initBailleurs({ root: $('bview'), esc, getData: () => S.bailleurs });
 function homeState() {
   const hs = $('homeState'), b = S.bailleurs;
-  hs.textContent = !S.sheet ? 'Données non chargées : saisie de la clé d’accès nécessaire.' : `${S.sheet.rows.length} délégataires` + (b && b.ok !== false ? ` · ${(b.rows || []).length} lignes de bailleurs` : ' · bailleurs non transmis (pont v1.3 à déployer)');
+  hs.textContent = !S.sheet ? 'Données non chargées : saisie de la clé d’accès nécessaire.' : `${S.sheet.rows.length} collectivités` + (b && b.ok !== false ? ` · ${(b.rows || []).length} lignes de bailleurs` : ' · bailleurs non transmis (pont v1.3 à déployer)');
   $('homeKey').hidden = !!S.sheet || !EXEC_URL;
 }
 function go(view, push = true) {
@@ -318,5 +318,5 @@ q.addEventListener('blur', () => setTimeout(() => showSugg([]), 150));
 // refreshView réaffiche la fiche ouverte avec les valeurs modifiées (le site est mis à jour avant l'envoi à la feuille).
 export const pierreApi = { S, esc, shownColumn, cellLinks, YES, NO, EXEC_URL, refreshView: () => { if (S.view && (!$('side').hidden || !$('pop').hidden)) openSide(render(...S.view)); } };
 // v1.16.0 : menu Paramètres sur la page principale (carte « Délégataires à la pierre » seulement, comme les filtres).
-import('./settings.js?v=1.19.0').then(m => { m.initSettings(pierreApi); const b = $('setBtn'); if (b) b.hidden = VIEWNAME !== 'carte'; }).catch(err => console.warn(err));
+import('./settings.js?v=1.19.1').then(m => { m.initSettings(pierreApi); const b = $('setBtn'); if (b) b.hidden = VIEWNAME !== 'carte'; }).catch(err => console.warn(err));
 if (['127.0.0.1', 'localhost'].includes(location.hostname)) window.__pierre = { S, render, openSide, analyze, map, baseLayer, go, loadSheet, national, bailleurs };
