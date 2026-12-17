@@ -2,7 +2,7 @@ import { EXEC_URL } from './config.js?v=1.1.0';
 import { requestSheet } from './bridge.js?v=1.13.0';
 import { findDelegataire, profilesAt, isIdf } from './match.js?v=1.2.0';
 import { loadAnru, anruAt } from './anru.js?v=1.4.0';
-import { createNational } from './national.js?v=1.20.0';
+import { createNational } from './national.js?v=1.20.1';
 import { createFilters } from './filters.js?v=1.13.0';
 import { initBailleurs } from './bailleurs.js?v=1.9.0';
 
@@ -124,6 +124,8 @@ function go(view, push = true) {
   $('home').hidden = VIEWNAME !== 'accueil'; $('bview').hidden = VIEWNAME !== 'bailleurs';
   if (VIEWNAME !== 'bailleurs') bailleurs.hide();
   if (VIEWNAME === 'carte' || comm) map.invalidateSize();
+  // v1.20.1 : la fiche ouverte suit la vue (Commerciaux = coches vertes seulement).
+  if ((VIEWNAME === 'carte' || comm) && S.view && (!$('side').hidden || !$('pop').hidden)) openSide(render(...S.view));
   if (VIEWNAME === 'bailleurs') bailleurs.show();
   if (push) { const h = VIEWNAME === 'accueil' ? location.pathname + location.search : '#' + VIEWNAME; history.pushState(null, '', h); }
 }
@@ -226,23 +228,25 @@ function render(c, address) {
   const HOW = { siren: 'SIREN de l’intercommunalité identique', exact: 'même nom que l’intercommunalité', approx: 'nom approché : à vérifier' };
   // v1.7.0 : fiche sur deux colonnes — à gauche le tableau Oui / Non ; à droite documents, profil, localisation,
   // DRIHL / ANRU puis un encart repliable (réduit par défaut) par information texte du tableur.
+  const comm = VIEWNAME === 'commerciaux';
   const parts = ms => { const L = [], docs = [], infos = [];
     ms.forEach(m => { const trs = [];
       S.sheet.headers.forEach((h, i) => { if (!shownColumn(h, i)) return; const label = h || `Colonne ${i + 1}`, v = String(m.row[i] ?? '').trim(), links = cellLinks(m.row, i);
         if (links.length) { docs.push(...links.map(u => `<a class="doc" href="${esc(u)}" target="_blank" rel="noopener noreferrer" title="${esc(label)} — ${esc(u)}">${esc(label)} <small>${esc(linkLabel(u))}</small><span aria-hidden="true">↗</span></a>`)); return; }
         if (!v) return;
         const th = `<th scope="row" title="${esc(label)}">${esc(label)}</th>`;
-        if (YES.test(v)) trs.push(`<tr>${th}<td class="yn"><span class="ok" role="img" aria-label="Oui">✓</span></td><td class="yn"></td></tr>`);
-        else if (NO.test(v)) trs.push(`<tr>${th}<td class="yn"></td><td class="yn"><span class="ko" role="img" aria-label="Non">✕</span></td></tr>`);
+        // v1.20.1 : vue Commerciaux = seulement les mentions à Oui (coche verte) ; les « Non » ne sont pas affichés.
+        if (YES.test(v)) trs.push(comm ? `<tr>${th}<td class="yn"><span class="ok" role="img" aria-label="Oui">✓</span></td></tr>` : `<tr>${th}<td class="yn"><span class="ok" role="img" aria-label="Oui">✓</span></td><td class="yn"></td></tr>`);
+        else if (NO.test(v)) { if (!comm) trs.push(`<tr>${th}<td class="yn"></td><td class="yn"><span class="ko" role="img" aria-label="Non">✕</span></td></tr>`); }
         else infos.push(`<dt title="${esc(label)}">${esc(label)}${ms.length > 1 ? ` <small>${esc(m.name)}</small>` : ''}</dt><dd>${esc(v)}</dd>`); });
-      if (trs.length) L.push(`${ms.length > 1 ? `<h3>${esc(m.name)}</h3>` : ''}<table class="yn-table"><thead><tr><th></th><th scope="col">Oui</th><th scope="col">Non</th></tr></thead><tbody>${trs.join('')}</tbody></table>`); });
+      if (trs.length) L.push(`${ms.length > 1 ? `<h3>${esc(m.name)}</h3>` : ''}<table class="yn-table${comm ? ' yn-oui' : ''}"><thead><tr><th></th><th scope="col">Oui</th>${comm ? '' : '<th scope="col">Non</th>'}</tr></thead><tbody>${trs.join('')}</tbody></table>`); });
     return { left: L.join(''), docs: docs.length ? `<div class="docs"><span class="kicker">Documents</span>${docs.join('')}<p class="docs-note">Documents internes Prestaterre · accès selon les droits Salesforce et Google Drive</p></div>` : '',
       // v1.7.1 : toutes les informations texte (BEE intégré dans les marges, date du dernier RDV, mise à jour des marges, date du document,
       // type d'organisme, région, n° et nom du département…) dans un seul encart « Informations complémentaires », réduit par défaut
       infos: infos.length ? `<section class="card info-card">${fold('infos', 'Informations complémentaires', `${infos.length} information${infos.length > 1 ? 's' : ''}`, `<dl class="info">${infos.join('')}</dl>`)}</section>` : '' }; };
   const card = (title, sub, ms, warn = '') => { const p = parts(ms);
     return `<section class="card manager"><span class="kicker">Gère les aides à la pierre</span><b>${esc(title)}</b><p>${sub}</p>${warn}</section>
-      <div class="fiche"><div class="col-l">${p.left || '<p class="muted">Aucune information Oui / Non pour ce territoire.</p>'}</div>
+      <div class="fiche"><div class="col-l">${p.left || `<p class="muted">${comm ? 'Aucune mention à Oui pour ce territoire.' : 'Aucune information Oui / Non pour ce territoire.'}</p>`}</div>
       <div class="col-r">${p.docs}${profile}${where}${drihl}${anru}${p.infos}</div></div>`; };
   if (res.level === 'inconnu') return card('Indéterminé', 'Ni intercommunalité ni département trouvé pour ce point.', []);
   if (res.level === 'ddt') return card(res.matches[0].name, 'État : pas de délégataire sur ce territoire.', res.matches);
